@@ -1,0 +1,291 @@
+import type { GameState, MineItemKind } from '../types/game'
+import { ITEMS } from '../config/items'
+
+export type Ctx = CanvasRenderingContext2D
+const ink = '#392031'
+const tau = Math.PI * 2
+
+export function path(c: Ctx, points: number[], fill: string, stroke = '', width = 2) {
+  c.beginPath()
+  c.moveTo(points[0], points[1])
+  for (let i = 2; i < points.length; i += 2) c.lineTo(points[i], points[i + 1])
+  if (fill) {
+    c.closePath()
+    c.fillStyle = fill
+    c.fill()
+  }
+  if (stroke) {
+    c.strokeStyle = stroke
+    c.lineWidth = width
+    c.stroke()
+  }
+}
+
+export function oval(
+  c: Ctx,
+  x: number,
+  y: number,
+  rx: number,
+  ry: number,
+  fill: string,
+  stroke = '',
+  width = 2,
+) {
+  c.beginPath()
+  c.ellipse(x, y, rx, ry, 0, 0, tau)
+  c.fillStyle = fill
+  c.fill()
+  if (stroke) {
+    c.strokeStyle = stroke
+    c.lineWidth = width
+    c.stroke()
+  }
+}
+
+export function rect(
+  c: Ctx,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  fill: string,
+  stroke = '',
+  width = 2,
+) {
+  c.beginPath()
+  c.roundRect(x, y, w, h, radius)
+  c.fillStyle = fill
+  c.fill()
+  if (stroke) {
+    c.strokeStyle = stroke
+    c.lineWidth = width
+    c.stroke()
+  }
+}
+
+export function star(c: Ctx, x: number, y: number, r: number, color = '#fff9d2') {
+  c.save()
+  c.translate(x, y)
+  c.scale(r, r)
+  path(c, [0, -1.3, 0.19, -0.21, 1, 0, 0.19, 0.21, 0, 1.3, -0.19, 0.21, -1, 0, -0.19, -0.21], color)
+  c.restore()
+}
+
+function gem(c: Ctx, y = 0, scale = 1) {
+  c.save()
+  c.translate(0, y)
+  c.scale(scale, scale)
+  const { color, highlight } = ITEMS.diamond
+  path(c, [-19, -4, -10, -14, 10, -14, 19, -4, 0, 16], color, '#183153', 3)
+  path(c, [-17, -4, -10, -13, -6, -4, 6, -4, 10, -13, 17, -4], highlight)
+  path(c, [-17, -4, -6, -4, 0, 14], '#009ac8')
+  path(c, [6, -4, 17, -4, 0, 14], '#1377bf')
+  path(c, [-6, -4, 0, -13, 6, -4, 0, 12], '#a6ffff')
+  path(c, [-16, -4, 16, -4], '', '#fff', 1.6)
+  c.restore()
+}
+
+export function drawItem(
+  c: Ctx,
+  kind: MineItemKind,
+  x: number,
+  y: number,
+  radius: number,
+  t: number,
+  motion?: { vx: number; active: boolean },
+) {
+  const { color, highlight } = ITEMS[kind]
+  const shine = Math.max(0, Math.sin(t * 3.7 + x * 0.13)) ** 5
+  c.save()
+  c.translate(x, y)
+  c.scale(radius / 18, radius / 18)
+  oval(c, 0, 5, 17, 14, '#260f2644')
+  if (kind.startsWith('gold') || kind.startsWith('rock')) {
+    const gold = kind.startsWith('gold')
+    c.rotate(Math.sin(x) * 0.23)
+    const shade = gold ? '#e47510' : '#4c435c'
+    path(c, [-19, 3, -14, -10, -4, -17, 9, -15, 17, -5, 19, 7, 10, 16, -6, 17, -16, 12], color, ink, 2.5)
+    path(c, [-18, 3, -13, -9, -4, -16, 9, -14, 1, -9, -8, -7, -11, 1], highlight)
+    path(c, [-18, 3, -11, 1, -5, 11, 9, 8, 16, -5, 18, 7, 10, 15, -6, 16, -15, 11], shade)
+    path(c, [-5, 11, 9, 8, 17, 6, 10, 14], gold ? '#ffcc26' : '#635b70')
+    path(c, [1, -9, 8, -14, 15, -5, 10, 0], gold ? '#ffda3a' : '#93899c')
+    if (gold) {
+      path(c, [-13, -8, -4, -15, 3, -14, -5, -11], '#fffcd1')
+      path(c, [-9, -1, -5, -6, -2, -4, -6, 0], '#fff59e')
+      star(c, 9, -11, 3 + shine * 7)
+    } else {
+      path(c, [2, -15, -3, -5, 4, -3, -3, 7, 0, -1, -6, -3], '#44384a')
+      oval(c, 9, 4, 2, 1.5, shade)
+      oval(c, -10, 2, 1.4, 1, shade)
+    }
+  } else if (kind === 'diamond') {
+    gem(c)
+    star(c, 9, -11, 4 + shine * 10)
+  } else if (kind === 'tnt') {
+    c.rotate(-0.12)
+    path(c, [0, -15, 2, -24, 10, -27], '', ink, 3)
+    star(c, 10, -27, 5 + shine * 4, '#ffb42e')
+    star(c, 10, -27, 3)
+    rect(c, -15, -17, 30, 35, 6, color, ink, 2.5)
+    rect(c, -11, -14, 5, 28, 2, highlight)
+    for (const yy of [-15, 10]) rect(c, -17, yy, 34, 5, 2, '#675269', ink, 1.5)
+    rect(c, -15, -6, 30, 13, 1, '#ffedb0')
+    c.font = '900 12px sans-serif'
+    c.textAlign = 'center'
+    c.fillStyle = '#ad2325'
+    c.fillText('TNT', 0, 5)
+  } else if (kind === 'mystery_bag') {
+    path(
+      c,
+      [-5, -10, -11, -19, -2, -17, 8, -20, 5, -10, 14, 0, 16, 11, 10, 17, -11, 17, -17, 10, -14, 0],
+      color,
+      ink,
+      2.5,
+    )
+    oval(c, -3, 4, 11, 11, highlight)
+    rect(c, -8, -12, 16, 5, 2, '#c94037', ink, 1.5)
+    c.fillStyle = '#702b25'
+    c.textAlign = 'center'
+    c.font = '900 23px sans-serif'
+    c.fillText('?', 0, 13)
+  } else {
+    c.scale(motion && motion.vx < 0 ? -1 : 1, 1)
+    const gait = motion?.active ? Math.sin(t * 14) : 0
+    for (const side of [-1, 1])
+      oval(c, side * 9 + gait * side * 3, 12 + gait * side * 2, 6, 4, highlight, ink)
+    c.translate(0, Math.abs(gait) * -2)
+    oval(c, -1, 1, 18, 13, color, ink)
+    oval(c, -2, -9, 5, 5, '#ff9b85', ink)
+    oval(c, 10, 4, 10, 7, highlight, ink, 1.5)
+    oval(c, 19, 1, 4, 3, '#ff6276', ink, 1.3)
+    oval(c, 6, -4, 3, 4, ink)
+    oval(c, 7, -5, 1, 1, 'white')
+    oval(c, -9, 6, 5, 3, highlight, ink, 1)
+    if (kind === 'mole_diamond') {
+      gem(c, -15, 0.68)
+      star(c, -5, -21, 3 + shine * 5)
+    }
+  }
+  c.restore()
+}
+
+// Local coordinates are relative to the miner's boots.
+export function miner(c: Ctx, x: number, y: number, scale: number, t: number, s: GameState) {
+  const greeting = s.phase === 'title' || s.phase === 'levelClear'
+  const strain = (s.hook.grabbedItem?.weight ?? 0) > 2
+  const reach = s.hook.state === 'extending'
+  const lift = s.throwing > 0 || greeting
+  const bounce = Math.sin(t * (strain ? 18 : 3)) * (strain ? 1.7 : 1.2)
+  c.save()
+  c.translate(x, y)
+  c.scale(scale, scale)
+  const beard = '#9a3f22',
+    skin = '#ffb26e',
+    hat = '#148b8a'
+  for (const i of [-1, 1]) rect(c, i * 14 - 12, -13, 25, 14, 5, '#482437', ink, 3)
+  c.translate(reach ? 4 : strain ? -3 : 0, bounce)
+  rect(c, -24, -52, 48, 41, 10, '#24627a', ink, 3)
+  rect(c, -22, -25, 44, 7, 2, '#733725', ink)
+  rect(c, -6, -26, 12, 9, 2, '#ffc336', ink)
+  for (const side of [-1, 1]) {
+    c.save()
+    c.translate(side * 20, -43)
+    c.rotate(
+      side *
+        (lift && side === 1 ? -2.35 + Math.sin(t * 5) * 0.32 : strain ? -1.4 : reach ? -1.65 : -0.56),
+    )
+    rect(c, -9, -5, 18, 27, 8, '#d64c28', ink, 3)
+    rect(c, -10, 11, 20, 8, 2, '#ffe09b', ink)
+    oval(c, 0, 25, 11, 10, '#ed872e', ink, 3)
+    oval(c, -7, 21, 5, 5, '#ffb349', ink, 1.5)
+    c.restore()
+  }
+  c.translate(0, bounce * 0.5)
+  oval(c, -28, -63, 7, 10, skin, ink, 3)
+  oval(c, 28, -63, 7, 10, skin, ink, 3)
+  oval(c, 0, -64, 30, 31, skin, ink, 3)
+  path(
+    c,
+    [
+      -29, -62, -20, -55, -10, -54, 0, -50, 15, -55, 29, -64, 28, -44, 21, -34, 19, -38, 10, -27, 8, -31,
+      -2, -24, -13, -31, -14, -28, -25, -39, -30, -49,
+    ],
+    beard,
+    ink,
+    3,
+  )
+  oval(c, 1, -47, 11, greeting ? 8 : 4, '#511e29')
+  rect(c, -7, -51, 16, 4, 2, '#fff5d6')
+  if (greeting) oval(c, 2, -43, 5, 2, '#fb7669')
+  for (const i of [-1, 1]) {
+    const ex = i * 12
+    oval(c, i * 20, -59, 5, 3, '#f48855')
+    if (strain || t % 4 > 3.86) path(c, [ex - i * 3, -65, ex + i * 3, -67], '', ink, 3)
+    else {
+      oval(c, ex, -66, 3.5, 5, ink)
+      oval(c, ex + 1, -68, 1.3, 1.3, '#fff')
+    }
+    path(c, [ex - i * 5, strain ? -70 : -76, ex + i * 5, -75], '', '#783222', 4)
+    oval(c, i * 10, -54, 13, 5, '#de6529', '#833521', 1.2)
+  }
+  oval(c, 0, -59, 8, 6, '#ff9161', '#9d4327', 1.7)
+  oval(c, -2, -61, 3.5, 1.5, '#ffdaa0')
+  c.save()
+  c.beginPath()
+  c.rect(-36, -112, 72, 31)
+  c.clip()
+  oval(c, 0, -84, 31, 25, hat, ink, 3)
+  c.restore()
+  path(c, [-27, -88, -22, -98, -10, -104, -16, -93], '#6bdbb6')
+  rect(c, -7, -110, 14, 29, 5, '#42b9aa', ink)
+  rect(c, -36, -86, 72, 9, 4, '#1cad9d', ink, 3)
+  path(c, [-31, -83, 29, -83], '', '#8fefbe', 2)
+  oval(c, 0, -90, 13, 13, '#ffab25', ink, 3)
+  oval(c, 0, -90, 9, 9, '#fff28b', '#bb581d', 1.5)
+  oval(c, -2, -92, 5, 5, '#fff')
+  c.restore()
+}
+
+export function beam(c: Ctx, x: number, y: number, w: number, h: number) {
+  rect(c, x, y, w, h, 2, '#a35330', ink, 3)
+  rect(c, x + 2, y + 1, w - 4, 3, 1, '#ef9950')
+  for (const offset of [6, w - 6]) oval(c, x + offset, y + h / 2, 2, 2, ink)
+}
+
+export function cart(c: Ctx, x: number, y: number, scale: number, t: number) {
+  c.save()
+  c.translate(x, y)
+  c.scale(scale, scale)
+  for (const i of [-40, 40]) {
+    oval(c, i, 0, 16, 16, '#57506a', ink, 4)
+    oval(c, i, 0, 8, 8, '#9e94a0', ink, 3)
+    oval(c, i, 0, 3, 3, ink)
+  }
+  path(c, [-78, -75, 78, -75, 58, -10, -58, -10], '#5e5263', ink, 5)
+  for (let i = 0; i < 3; i++) {
+    const w = 70 - i * 6
+    path(
+      c,
+      [-w, -68 + i * 18, w, -68 + i * 18, w - 5, -51 + i * 18, -w + 5, -51 + i * 18],
+      i === 0 ? '#d57a38' : '#aa4f2b',
+      ink,
+      2,
+    )
+  }
+  for (const i of [-46, 46]) {
+    rect(c, i - 6, -71, 12, 57, 2, '#857f91', ink, 2)
+    for (const yy of [-62, -26]) oval(c, i, yy, 2.7, 2.7, ink)
+  }
+  c.save()
+  c.beginPath()
+  c.rect(-91, -153, 182, 81)
+  c.clip()
+  for (let i = 0; i < 5; i++)
+    drawItem(c, 'gold_large', i * 28 - 56, -78 - (2 - Math.abs(i - 2)) * 14, 22 + (i % 2) * 7, t)
+  drawItem(c, 'diamond', 16, -83, 23, t)
+  c.restore()
+  rect(c, -82, -80, 164, 13, 3, '#827b8d', ink, 4)
+  rect(c, -78, -78, 156, 4, 1, '#cebfbb')
+  c.restore()
+}
