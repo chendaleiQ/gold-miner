@@ -1,5 +1,7 @@
 export type GamePhase =
   'title' | 'levelIntro' | 'playing' | 'paused' | 'levelClear' | 'shop' | 'gameOver'
+export type SlotId = 1 | 2 | 3
+export type ResumePhase = 'playing' | 'levelIntro'
 export type HookState = 'swinging' | 'extending' | 'retracting'
 export type MineItemKind =
   | 'gold_small'
@@ -18,6 +20,7 @@ export interface ShopItem {
   name: string
   description: string
   price: number
+  purchased?: boolean
 }
 export interface Point {
   x: number
@@ -71,6 +74,18 @@ export interface WorldBounds {
   right: number
   bottom: number
 }
+export interface WorldProfile extends WorldBounds {
+  orientation: 'portrait' | 'landscape'
+  width: number
+  height: number
+  surface: number
+  minAngle: number
+  swingSpeed: number
+  travelSpeed: number
+  blast: number
+  patrol: number
+  moleSpeed: number
+}
 export type SoundEvent =
   | 'launch'
   | 'gold_small'
@@ -81,12 +96,18 @@ export type SoundEvent =
   | 'boom'
   | 'purchase'
   | 'tick'
+  | 'goal'
   | 'clear'
   | 'over'
   | 'grab'
   | 'bonus'
 export interface GameState {
+  world: WorldProfile
   phase: GamePhase
+  resumePhase: ResumePhase
+  activeSlotId: SlotId | null
+  hasLaunched: boolean
+  levelStartScore: number
   level: number
   levelName: string
   money: number
@@ -103,6 +124,9 @@ export interface GameState {
   offers: ShopItem[]
   particles: Particle[]
   popups: FloatingText[]
+  hitStop: number
+  goalCelebrated: boolean
+  goalBannerLeft: number
   shake: number
   throwing: number
   sounds: SoundEvent[]

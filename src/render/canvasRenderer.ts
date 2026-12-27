@@ -1,19 +1,21 @@
-import type { GameState } from '../types/game'
+import type { GameState, WorldProfile } from '../types/game'
 import { tip } from '../engine/physics'
 import { beam, cart, drawItem, miner, oval, path, rect, star, type Ctx } from './art'
 
 const dark = '#382131'
-function landscape(c: Ctx, title: boolean) {
-  const floor = title ? 486 : 132
+function landscape(c: Ctx, title: boolean, world: WorldProfile) {
+  const { width, height, surface } = world
+  const portrait = world.orientation === 'portrait'
+  const floor = title ? (portrait ? 588 : 486) : surface
   const sky = c.createLinearGradient(0, 0, 0, floor)
   sky.addColorStop(0, '#dc5965')
   sky.addColorStop(0.48, '#ff9954')
   sky.addColorStop(1, '#ffdf81')
   c.fillStyle = sky
-  c.fillRect(0, 0, 960, floor)
-  const sx = title ? 728 : 672,
-    sy = floor * 0.52,
-    radius = floor * 0.32
+  c.fillRect(0, 0, width, floor)
+  const sx = width * (title ? 0.76 : portrait ? 0.8 : 0.7),
+    sy = floor * (portrait && title ? 0.66 : 0.52),
+    radius = floor * (portrait && title ? 0.18 : 0.32)
   for (let i = 3; i > 0; i--)
     oval(c, sx, sy, radius * (1 + i * 0.22), radius * (1 + i * 0.22), '#ffe57633')
   oval(c, sx, sy, radius, radius, '#fff2a9')
@@ -25,7 +27,7 @@ function landscape(c: Ctx, title: boolean) {
     oval(c, x + w * 0.25, y - 4, w * 0.61, w * 0.035, '#ffdf9888')
   }
   c.save()
-  c.scale(1, floor / 200)
+  c.scale(width / 960, floor / 200)
   for (let i = 0; i < 3; i++) {
     const y = 133 + i * 22
     const hue = ['#ee8a51', '#c95643', '#843d43'][i]
@@ -95,7 +97,7 @@ function landscape(c: Ctx, title: boolean) {
     [938, 66],
   ]) {
     c.save()
-    c.translate(x, floor)
+    c.translate((x * width) / 960, floor)
     c.scale((h / 50) * (title ? 2 : 1), (h / 50) * (title ? 2 : 1))
     rect(c, -4, -50, 8, 52, 4, '#553142')
     for (const i of [-1, 1])
@@ -104,11 +106,13 @@ function landscape(c: Ctx, title: boolean) {
   }
   // Trestle railway
   const by = floor - (title ? 57 : 20)
-  for (let x = 0; x < 960; x += 54) {
+  for (let x = 0; x < width; x += 54) {
     path(c, [x, floor, x, by, x + 54, floor, x + 54, by, x, floor], '', '#5f3140', title ? 7 : 3)
   }
-  rect(c, 0, by, 960, title ? 9 : 4, 0, '#54273a')
+  rect(c, 0, by, width, title ? 9 : 4, 0, '#54273a')
   if (!title) {
+    c.save()
+    c.translate(width / 2 - 480, floor - 132)
     for (const x of [350, 532]) beam(c, x, 41, 14, 91)
     path(c, [342, 79, 377, 38, 513, 38, 551, 79], '', '#642d25', 9)
     path(c, [320, 47, 361, 12, 530, 12, 574, 47], '#a7362a', dark, 4)
@@ -116,51 +120,76 @@ function landscape(c: Ctx, title: boolean) {
     for (let x = 373; x < 530; x += 26) path(c, [x, 16, x + (x - 448) * 0.21, 40], '', '#b44b29', 4)
     beam(c, 320, 40, 253, 11)
     beam(c, 302, 121, 282, 12)
-    cart(c, 234, 122, 0.48, 1)
+    cart(c, portrait ? 259 : 234, 122, 0.48, 1)
     path(c, [565, 51, 565, 73], '', dark, 2)
     rect(c, 558, 70, 14, 21, 3, '#ffbd37', dark)
     rect(c, 561, 74, 8, 12, 2, '#fffaa2')
+    c.restore()
   }
-  const soil = c.createLinearGradient(0, floor, 0, 640)
+  const soil = c.createLinearGradient(0, floor, 0, height)
   soil.addColorStop(0, '#9b4731')
   soil.addColorStop(0.5, '#65303a')
   soil.addColorStop(1, '#321d32')
   c.fillStyle = soil
-  c.fillRect(0, floor, 960, 640 - floor)
-  for (let i = 0; i < 7; i++) {
+  c.fillRect(0, floor, width, height - floor)
+  for (let i = 0; i < (height - floor) / 83; i++) {
     const points: number[] = []
-    for (let x = 0; x <= 960; x += 24)
+    for (let x = 0; x <= width + 24; x += 24)
       points.push(x, floor + 34 + i * 83 + Math.sin(x * 0.012 + i) * 17 + Math.sin(x * 0.03) * 6)
-    path(c, [...points, 960, 650, 0, 650], '#2a102418')
+    path(c, [...points, width, height, 0, height], '#2a102418')
     path(c, points, '', '#ffc1760d', 4)
   }
   let seed = 59
   const rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647
   for (let i = 0; i < 1200; i++) {
-    const x = rand() * 960,
-      y = floor + rand() * 510,
+    const x = rand() * width,
+      y = floor + rand() * (height - floor),
       r = rand() ** 4 * 11 + 1
     oval(c, x, y, r, r * 0.52, i % 2 ? '#270e221e' : '#ffb45a13')
     if (r > 8)
-      path(c, [x - r, y, x - r * 0.35, y - r * 0.52, x + r * 0.7, y - r * 0.38], '', '#ffcb8c17', 1.5)
+      path(
+        c,
+        [x - r, y, x - r * 0.35, y - r * 0.52, x + r * 0.7, y - r * 0.38],
+        '',
+        '#ffcb8c17',
+        1.5,
+      )
   }
-  for (let i = 0; i < 960; i += 23) {
+  for (let i = 0; i < width; i += 23) {
     const h = rand() * 13 + 8
-    path(c, [i, floor, i + 25, floor, i + 20, floor + h, i + 8, floor + h + 5, i, floor + h], '#5a2830')
     path(
       c,
-      [i, floor, i + 25, floor, i + 20, floor + h * 0.6, i + 8, floor + h * 0.6 + 4, i, floor + h * 0.6],
+      [i, floor, i + 25, floor, i + 20, floor + h, i + 8, floor + h + 5, i, floor + h],
+      '#5a2830',
+    )
+    path(
+      c,
+      [
+        i,
+        floor,
+        i + 25,
+        floor,
+        i + 20,
+        floor + h * 0.6,
+        i + 8,
+        floor + h * 0.6 + 4,
+        i,
+        floor + h * 0.6,
+      ],
       '#c56832',
     )
   }
-  rect(c, 0, floor - 3, 960, 7, 0, '#ffb94f')
+  rect(c, 0, floor - 3, width, 7, 0, '#ffb94f')
   if (title) {
-    rect(c, 0, floor + 10, 960, 150, 0, '#23172a88')
-    beam(c, -8, 471, 976, 14)
+    rect(c, 0, floor + 10, width, height - floor, 0, '#23172a88')
+    beam(c, -8, floor - 15, width + 16, 14)
   }
 }
 
 function winch(c: Ctx, s: GameState, t: number) {
+  const { origin } = s.hook
+  c.save()
+  c.translate(origin.x - 480, origin.y - 132)
   miner(c, 427, 123, 0.82, t, s)
   rect(c, 447, 116, 66, 12, 3, '#754029', dark)
   oval(c, 480, 104, 28, 28, '#8c4b31', dark, 4)
@@ -189,7 +218,8 @@ function winch(c: Ctx, s: GameState, t: number) {
     star(c, 1, -14, 5)
     c.restore()
   }
-  const rope = [480, 124, 480, 132, p.x, p.y]
+  c.restore()
+  const rope = [origin.x, origin.y - 8, origin.x, origin.y, p.x, p.y]
   path(c, rope, '', dark, 5)
   path(c, rope, '', '#edb66c', 2.4)
   if (item) drawItem(c, item.kind, p.x, p.y, item.radius, t, item)
@@ -218,14 +248,27 @@ export class CanvasRenderer {
   private cover?: boolean
   private scale = 1
   private time = 0
-  constructor(private canvas: HTMLCanvasElement) {
+  constructor(
+    private canvas: HTMLCanvasElement,
+    world: WorldProfile,
+  ) {
     this.c = canvas.getContext('2d')!
-    this.resize()
+    this.resize(world)
   }
-  resize() {
-    this.scale = Math.min(window.devicePixelRatio || 1, 3) * Math.max(1, this.canvas.clientWidth / 960)
-    this.canvas.width = this.background.width = Math.round(960 * this.scale)
-    this.canvas.height = this.background.height = Math.round(640 * this.scale)
+  resize(world: WorldProfile) {
+    // Size the backing buffers from viewport width only. Address bar changes
+    // affect the CSS layout without clearing the current frame or cached terrain.
+    const portrait = world.orientation === 'portrait'
+    const cssWidth = Math.min(window.innerWidth, portrait ? 660 : 1080)
+    const dpr = Math.min(window.devicePixelRatio || 1, 3)
+    const scale = Math.max(1, ((dpr * cssWidth) / world.width) * (portrait ? 1.2 : 1))
+    const width = Math.round(world.width * scale)
+    const height = Math.round(world.height * scale)
+    // Reassigning canvas dimensions clears both buffers, even at the same size.
+    if (width === this.background.width && height === this.background.height) return
+    this.scale = scale
+    this.canvas.width = this.background.width = width
+    this.canvas.height = this.background.height = height
     this.cover = undefined
   }
   draw(s: GameState, dt: number) {
@@ -237,7 +280,7 @@ export class CanvasRenderer {
       const bg = this.background.getContext('2d')!
       bg.setTransform(this.scale, 0, 0, this.scale, 0, 0)
       bg.lineJoin = bg.lineCap = 'round'
-      landscape(bg, cover)
+      landscape(bg, cover, s.world)
       this.cover = cover
     }
     c.setTransform(1, 0, 0, 1, 0, 0)
@@ -249,6 +292,15 @@ export class CanvasRenderer {
         const x = ((i * 23 + t * 10) % 1100) - 22,
           y = 75 + (i % 3) * 15
         path(c, [x - 9, y - 3, x, y + 1, x + 9, y - 4], '', '#723243', 2.5)
+      }
+      if (s.world.orientation === 'portrait') {
+        miner(c, 312, 571, 2.68, t, s)
+        cart(c, 149, 555, 1.18, t)
+        drawItem(c, 'gold_medium', 438, 554, 23, t)
+        drawItem(c, 'gold_small', 473, 563, 14, t)
+        for (let i = 0; i < 12; i++)
+          star(c, 47 + ((i * 101) % 452), 260 + ((i * 67) % 267), 4 + Math.sin(t * 3 + i * 4) * 4)
+        return
       }
       miner(c, 744, 469, 3.48, t, s)
       cart(c, 606, 451, 1.29, t)
@@ -279,9 +331,20 @@ export class CanvasRenderer {
     }
     c.globalAlpha = 1
     if (s.phase === 'playing' && s.timeLeft <= 10) {
-      c.strokeStyle = 'rgba(255,63,43,' + (0.55 + 0.32 * Math.sin(t * 9)) + ')'
-      c.lineWidth = 13
-      c.strokeRect(0, 0, 960, 640)
+      const { width, height } = s.world
+      c.setTransform(this.scale, 0, 0, this.scale, 0, 0)
+      // Align the flash with the exact second used by the HUD and tick sound.
+      c.globalAlpha = 0.18 + 0.29 * Math.max(0, Math.cos(s.timeLeft * Math.PI * 2)) ** 2
+      for (const horizontal of [true, false]) {
+        const edge = c.createLinearGradient(0, 0, horizontal ? width : 0, horizontal ? 0 : height)
+        edge.addColorStop(0, '#ff4127')
+        edge.addColorStop(0.09, '#ff412700')
+        edge.addColorStop(0.91, '#ff412700')
+        edge.addColorStop(1, '#ff4127')
+        c.fillStyle = edge
+        c.fillRect(0, 0, width, height)
+      }
+      c.globalAlpha = 1
     }
   }
 }

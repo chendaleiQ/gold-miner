@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeItem, SHOP_ITEMS } from '../../config/items'
+import { LANDSCAPE, PORTRAIT, patrolBounds, viewportWorld } from '../../config/world'
 import { calculateLevelPotentialValue, generateEndlessLevel, LEVELS } from '../../config/levels'
 import type { GameState, MineItemKind } from '../../types/game'
 import {
@@ -9,6 +10,7 @@ import {
   enterShop,
   generateShopOffers,
   loadHighScore,
+  remapWorld,
   saveHighScore,
   startLevel,
   startNewGame,
@@ -301,14 +303,69 @@ describe('关卡、计时与存档', () => {
     expect(s.timeLeft).toBeCloseTo(59.9)
     expect(s.hook.length).toBeGreaterThan(REST)
   })
-  it('达标立即过关，超时则结束游戏', () => {
+  it('达标后可继续出钩，超额收入在倒计时结束后带入商店和下一关', () => {
+    const s = playing()
+    s.target = 90
+    s.items = [
+      makeItem('gold_small', 480, 300),
+      makeItem('diamond', 480, 420),
+      makeItem('rock_small', 200, 400),
+    ]
+    for (const money of [90, 810]) {
+      expect(launchHook(s)).toBe(true)
+      tickGame(s, 1)
+      tickGame(s, 2)
+      expect(s.money).toBe(money)
+      expect(s.phase).toBe('playing')
+      expect(s.sounds).not.toContain('clear')
+    }
+    tickGame(s, s.timeLeft)
+    expect(s.timeLeft).toBe(0)
+    expect(s.phase).toBe('levelClear')
+    expect(s.money).toBe(810)
+    enterShop(s)
+    expect(s.phase).toBe('shop')
+    expect(s.money).toBe(810)
+    advanceFromShop(s)
+    expect(s.level).toBe(2)
+    expect(s.money).toBe(810)
+    expect(s.earned).toBe(810)
+  })
+  it('最后一件矿物收回入账后达标，提前过关', () => {
+    const s = grab('diamond')
+    s.target = 720
+    tickGame(s, 0.01)
+    expect(s.phase).toBe('playing')
+    tickGame(s, 2)
+    expect(s.hook.state).toBe('swinging')
+    expect(s.hook.grabbedItem).toBeNull()
+    expect(s.money).toBe(720)
+    expect(s.timeLeft).toBeGreaterThan(0)
+    expect(s.phase).toBe('levelClear')
+  })
+  it('达标后引爆最后的火药桶，等空钩返回再过关', () => {
     const s = playing()
     s.money = s.target
+    s.items = [makeItem('tnt', 480, 380)]
     tickGame(s, 0.01)
+    expect(launchHook(s)).toBe(true)
+    tickGame(s, 1)
+    expect(s.hook.state).toBe('retracting')
+    expect(s.hook.grabbedItem).toBeNull()
+    expect(s.phase).toBe('playing')
+    tickGame(s, 1)
     expect(s.phase).toBe('levelClear')
-    startNewGame(s)
-    tickGame(s, 2)
-    tickGame(s, 60)
+  })
+  it('矿物耗尽仍未达标则结束游戏', () => {
+    const s = playing()
+    s.items = []
+    tickGame(s, 0.01)
+    expect(s.phase).toBe('gameOver')
+  })
+  it('超时未达标则结束游戏', () => {
+    const s = playing()
+    tickGame(s, s.timeLeft)
+    expect(s.timeLeft).toBe(0)
     expect(s.phase).toBe('gameOver')
   })
   afterEach(() => vi.unstubAllGlobals())
@@ -328,10 +385,201 @@ describe('关卡、计时与存档', () => {
   })
   it('保存并读取最高收入', () => {
     const store = new Map()
-    vi.stubGlobal('localStorage', { getItem: store.get.bind(store), setItem: store.set.bind(store) })
+    vi.stubGlobal('localStorage', {
+      getItem: store.get.bind(store),
+      setItem: store.set.bind(store),
+    })
     const s = grab('diamond')
     deliver(s)
     tickGame(s, 0.05)
     expect(loadHighScore()).toEqual({ score: 720, level: 1 })
   })
+})
+
+// Sample one sweep, then take the best available payout per second. Each
+// candidate uses real collisions, moving moles, reel weight and the game clock.
+function bestShot(state: GameState) {
+  const aiming = structuredClone(state)
+  let best = state
+  let rate = 0
+  for (let n = 0; n < 90 && aiming.phase === 'playing'; n++) {
+    const shot = structuredClone(aiming)
+    launchHook(shot)
+    while (shot.phase === 'playing' && shot.hook.state !== 'swinging') tickGame(shot, 0.05)
+    const payout = (shot.money - state.money) / (state.timeLeft - shot.timeLeft)
+    if (payout > rate) {
+      rate = payout
+      best = shot
+    }
+    tickGame(aiming, 0.05)
+  }
+  return best
+}
+
+describe.each([LANDSCAPE, PORTRAIT])('$orientation 矿场', (world) => {
+  it.each(Array.from({ length: 15 }, (_, i) => i + 1))(
+    '第 %i 关矿物不越界、不相撞且可限时过关',
+    (level) => {
+      let s = createInitialState(world)
+      startLevel(s, level)
+      expect(s.hook.origin).toEqual({ x: world.width / 2, y: world.surface })
+      expect(calculateLevelPotentialValue(s.items)).toBeGreaterThan(s.target * 1.45)
+      for (const [index, item] of s.items.entries()) {
+        expect(item.y - item.radius).toBeGreaterThan(world.surface)
+        expect(item.y + item.radius).toBeLessThan(world.height)
+        expect(item.x - item.radius).toBeGreaterThan(0)
+        expect(item.x + item.radius).toBeLessThan(world.width)
+        for (const other of s.items.slice(index + 1)) {
+          const dx =
+            Math.abs(item.x - other.x) -
+            (item.vx ? world.patrol : 0) -
+            (other.vx ? world.patrol : 0)
+          expect(Math.hypot(Math.max(0, dx), item.y - other.y)).toBeGreaterThan(
+            item.radius + other.radius,
+          )
+        }
+      }
+      tickGame(s, 2)
+      for (let i = 0; i < s.items.length && s.phase === 'playing' && s.money < s.target; i++) {
+        const next = bestShot(s)
+        if (next === s) break
+        s = next
+      }
+      expect(s.money).toBeGreaterThanOrEqual(s.target)
+      expect(s.timeLeft).toBeGreaterThan(0)
+      tickGame(s, s.timeLeft)
+      expect(s.phase).toBe('levelClear')
+    },
+  )
+
+  it('切换方向保留进度、在途抓钩和地鼠巡逻范围', () => {
+    const s = createInitialState(world)
+    startNewGame(s, () => 0)
+    expect(s.world).toBe(world)
+    startLevel(s, 12)
+    tickGame(s, 2)
+    s.money = s.earned = 330
+    s.items[0].active = false
+    s.upgrades.clover = true
+    tickGame(s, 1.1)
+    launchHook(s)
+    tickGame(s, 0.08)
+    togglePause(s)
+    const before = structuredClone(s)
+    const other = world === LANDSCAPE ? PORTRAIT : LANDSCAPE
+    remapWorld(s, other)
+    expect(s).toMatchObject({
+      phase: 'paused',
+      level: 12,
+      money: 330,
+      earned: 330,
+      target: before.target,
+      timeLeft: before.timeLeft,
+      upgrades: before.upgrades,
+      dynamiteCount: before.dynamiteCount,
+    })
+    expect(s.hook.state).toBe('extending')
+    expect(s.hook.origin).toEqual({ x: other.width / 2, y: other.surface })
+    expect(tip(s.hook).x).toBeCloseTo((tip(before.hook).x * other.width) / world.width)
+    for (const [index, item] of s.items.entries()) {
+      expect(item.active).toBe(before.items[index].active)
+      expect(item.x - item.radius).toBeGreaterThanOrEqual(0)
+      expect(item.x + item.radius).toBeLessThanOrEqual(other.width)
+      expect(item.y - item.radius).toBeGreaterThan(other.surface)
+      expect(item.y + item.radius).toBeLessThan(other.height)
+      if (!item.vx) continue
+      const { min, max } = patrolBounds(item, other)
+      expect(min).toBeLessThan(max)
+      expect(item.x).toBeGreaterThanOrEqual(min)
+      expect(item.x).toBeLessThanOrEqual(max)
+      expect(Math.sign(item.vx)).toBe(Math.sign(before.items[index].vx))
+    }
+    remapWorld(s, world)
+    expect(s.hook.length).toBeCloseTo(before.hook.length)
+    expect(s.hook.angle).toBeCloseTo(before.hook.angle)
+    expect(s.items[0].active).toBe(false)
+  })
+})
+
+it('旋转时保留钩上物品引用并只结算一次', () => {
+  const s = grab('gold_large')
+  const item = s.hook.grabbedItem
+  remapWorld(s, PORTRAIT)
+  expect(s.hook.grabbedItem).toBe(item)
+  expect(item).toMatchObject(tip(s.hook))
+  tickGame(s, 6)
+  expect(s.money).toBe(550)
+  expect(s.collected).toBe(1)
+  expect(s.hook.grabbedItem).toBeNull()
+})
+
+it('同方向地址栏伸缩完全不修改游戏状态', () => {
+  expect(viewportWorld(640, 640)).toBe(LANDSCAPE)
+  const s = createInitialState(viewportWorld(375, 667))
+  startNewGame(s)
+  tickGame(s, 2)
+  launchHook(s)
+  tickGame(s, 0.2)
+  const before = structuredClone(s)
+  const origin = s.hook.origin
+  remapWorld(s, viewportWorld(375, 600))
+  expect(s.hook.origin).toBe(origin)
+  expect(s).toEqual(before)
+})
+
+it('开场中断后保留剩余倒计时，继续后才开始计时', () => {
+  const s = createInitialState()
+  startNewGame(s)
+  tickGame(s, 0.7)
+  togglePause(s)
+  expect(s.phase).toBe('paused')
+  tickGame(s, 10)
+  tickGame(s, 10)
+  expect(s.introLeft).toBeCloseTo(1.1)
+  expect(s.timeLeft).toBe(60)
+  togglePause(s)
+  tickGame(s, 1)
+  expect(s.phase).toBe('levelIntro')
+  tickGame(s, 0.2)
+  expect(s.phase).toBe('playing')
+  expect(s.timeLeft).toBe(60)
+  tickGame(s, 0.1)
+  expect(s.timeLeft).toBeCloseTo(59.9)
+})
+
+it('刚出钩连续横竖屏往返时钩尖位置和绳长不漂移', () => {
+  const s = playing()
+  s.hook.angle = MIN_ANGLE
+  launchHook(s)
+  tickGame(s, 0.005)
+  const { length, angle } = s.hook
+  const before = tip(s.hook)
+  for (let i = 0; i < 20; i++) {
+    remapWorld(s, PORTRAIT)
+    expect(tip(s.hook).x / PORTRAIT.width).toBeCloseTo(before.x / LANDSCAPE.width, 10)
+    remapWorld(s, LANDSCAPE)
+    expect(s.hook.length).toBeCloseTo(length, 10)
+    expect(s.hook.angle).toBeCloseTo(angle, 10)
+  }
+})
+
+it.each([
+  [LANDSCAPE, PORTRAIT, -440, 110],
+  [LANDSCAPE, PORTRAIT, 440, 110],
+  [PORTRAIT, LANDSCAPE, 0, 630],
+  [PORTRAIT, LANDSCAPE, 90, 40],
+] as const)('旋转后钩上的大金块完整留在矿场内（用例 %#）', (from, to, dx, dy) => {
+  const s = grab('gold_large')
+  remapWorld(s, from)
+  const h = s.hook
+  h.angle = Math.atan2(dy, dx)
+  h.length = Math.hypot(dx, dy)
+  const item = h.grabbedItem!
+  Object.assign(item, tip(h))
+  remapWorld(s, to)
+  expect(item).toMatchObject(tip(h))
+  expect(item.x - item.radius).toBeGreaterThan(to.left)
+  expect(item.x + item.radius).toBeLessThan(to.right)
+  expect(item.y - item.radius).toBeGreaterThan(to.surface)
+  expect(item.y + item.radius).toBeLessThan(to.bottom)
 })

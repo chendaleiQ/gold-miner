@@ -1,4 +1,4 @@
-import { makeItem } from './items'
+import { makeItem } from './items.ts'
 import type { LevelConfig, MineItem, MineItemKind } from '../types/game'
 
 // Layout keys keep the hand-placed rows easy to adjust in world coordinates.
@@ -227,7 +227,7 @@ export const LEVELS: LevelConfig[] = [
     ['M', 222, 433],
     ['R', 470, 430],
     ['t', 729, 429],
-    ['G', 890, 440],
+    ['G', 874, 440],
     ['d', 94, 535],
     ['G', 336, 567],
     ['d', 540, 568],
@@ -262,12 +262,17 @@ export const LEVELS: LevelConfig[] = [
   ),
 ]
 
+export function levelName(level: number) {
+  return LEVELS[level - 1]?.name ?? '无尽深井'
+}
+
 export function generateEndlessLevel(levelNumber: number): LevelConfig {
   let seed = Math.imul(levelNumber, 2654435761) >>> 0
   const random = () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
     return seed / 4294967296
   }
+  // Limit horizontal jitter so two large nuggets fit side by side even at 540px.
   // Fixed ore budget, shuffled positions. One empty adjacent slot per mole lane.
   const pool: MineItemKind[] = [
     ...Array<MineItemKind>(5).fill('gold_large'),
@@ -298,13 +303,13 @@ export function generateEndlessLevel(levelNumber: number): LevelConfig {
         col++
       } else {
         const [kind] = pool.splice(Math.floor(random() * pool.length), 1)
-        items.push(makeItem(kind, x + random() * 36 - 18, y + random() * 30 - 15))
+        items.push(makeItem(kind, x + random() * 10 - 5, y + random() * 30 - 15))
       }
     }
   }
   return {
     level: levelNumber,
-    name: '无尽深井',
+    name: levelName(levelNumber),
     seconds: 60,
     items,
     targetDelta: Math.min(4700, 3500 + 100 * (levelNumber - 10)),

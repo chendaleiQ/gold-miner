@@ -1,41 +1,132 @@
 import type { SoundEvent } from '../types/game'
 
+const SETTINGS = 'gold_miner_audio_v1'
+// Original eight-bar shuffle. Zeroes leave space for the winch and pickup sounds.
+const tune = [
+  [76, 0, 79, 81, 79, 76, 0, 72],
+  [74, 76, 0, 79, 74, 0, 0, 71],
+  [72, 0, 76, 79, 81, 0, 84, 81],
+  [79, 76, 74, 0, 72, 0, 0, 0],
+  [77, 0, 81, 84, 81, 77, 0, 76],
+  [79, 0, 76, 72, 0, 74, 76, 0],
+  [74, 0, 71, 74, 79, 0, 81, 83],
+  [84, 0, 79, 76, 72, 0, 0, 0],
+]
+const bass = [
+  [48, 43],
+  [43, 38],
+  [48, 43],
+  [48, 40],
+  [41, 48],
+  [48, 43],
+  [43, 38],
+  [48, 43],
+]
+
 export class SoundEngine {
   private ctx?: AudioContext
   private output?: GainNode
+  private primed = false
+  private music?: GainNode
+  private nextBeat = 0
+  private step = 0
   muted = false
+  bgm = true
+  sfx = true
+
+  constructor() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SETTINGS) ?? 'null')
+      this.muted = saved?.muted === true
+      this.bgm = saved?.bgm !== false
+      this.sfx = saved?.sfx !== false
+    } catch {
+      // Audio also works when local storage is disabled.
+    }
+  }
 
   unlock() {
     if (this.muted) return
     try {
       if (!this.ctx) {
-        this.ctx = new AudioContext()
+        const Context =
+          window.AudioContext ??
+          (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        if (!Context) return
+        this.ctx = new Context()
         this.output = this.ctx.createGain()
-        this.output.gain.value = 0.35
+        this.output.gain.value = this.sfx ? 0.35 : 0
         this.output.connect(this.ctx.destination)
       }
-      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {})
+      const c = this.ctx
+      if (this.primed && c.state === 'running') return
+      if (c.state !== 'running') void c.resume().catch(() => {})
+      const silent = c.createBufferSource()
+      silent.buffer = c.createBuffer(1, 1, c.sampleRate)
+      silent.connect(c.destination)
+      silent.start(0)
+      this.primed = true
     } catch {
       /* Audio is optional. */
     }
   }
 
-  toggle() {
-    this.muted = !this.muted
-    this.unlock()
+  toggle(channel: 'muted' | 'bgm' | 'sfx' = 'muted') {
+    this[channel] = !this[channel]
+    const { muted, bgm, sfx } = this
     try {
-      if (this.output) this.output.gain.value = this.muted ? 0 : 0.35
+      localStorage.setItem(SETTINGS, JSON.stringify({ muted, bgm, sfx }))
     } catch {
-      /* unavailable */
+      // Keep the settings for this session.
+    }
+    this.unlock()
+    if (this.output) this.output.gain.value = muted || !sfx ? 0 : 0.35
+    if (!bgm || muted) this.updateMusic(false)
+  }
+
+  // Called from the game loop. Schedule slightly ahead on the audio clock, never
+  // catch up missed bars or leave a timer running when the page is hidden.
+  updateMusic(playing: boolean) {
+    const c = this.ctx
+    if (!playing || this.muted || !this.bgm || !c || c.state !== 'running') {
+      this.music?.disconnect()
+      this.music = undefined
+      return
+    }
+    try {
+      if (!this.music) {
+        this.music = c.createGain()
+        this.music.gain.value = 0.055
+        this.music.connect(c.destination)
+        this.nextBeat = c.currentTime
+      }
+      this.nextBeat = Math.max(c.currentTime, this.nextBeat)
+      while (this.nextBeat < c.currentTime + 0.12) {
+        const bar = Math.floor(this.step / 8)
+        const beat = this.step % 8
+        const note = tune[bar][beat]
+        if (note) pluck(c, this.music, this.nextBeat, note, false)
+        if (beat % 2 === 0) pluck(c, this.music, this.nextBeat, bass[bar][(beat / 2) % 2], true)
+        this.nextBeat += beat % 2 ? 0.2 : 0.28
+        this.step = (this.step + 1) % (tune.length * 8)
+      }
+    } catch {
+      this.updateMusic(false)
     }
   }
 
   play(event: SoundEvent) {
     const c = this.ctx,
       out = this.output
-    if (!c || !out || this.muted) return
+    if (!c || !out || this.muted || !this.sfx) return
     try {
-      const tone = (hz: number, seconds = 0.16, delay = 0, end = hz, wave: OscillatorType = 'sine') => {
+      const tone = (
+        hz: number,
+        seconds = 0.16,
+        delay = 0,
+        end = hz,
+        wave: OscillatorType = 'sine',
+      ) => {
         const osc = c.createOscillator(),
           g = c.createGain(),
           t = c.currentTime + delay
@@ -99,7 +190,11 @@ export class SoundEngine {
           notes([988, 1480], 0.07)
           break
         case 'tick':
-          tone(880, 0.06)
+          tone(1120, 0.075, 0, 780)
+          tone(1660, 0.035, 0, 1100, 'triangle')
+          break
+        case 'goal':
+          notes([659, 784, 1047, 1319, 1568], 0.09)
           break
         case 'clear':
           notes([494, 622, 740, 1109, 988, 1480], 0.117)
@@ -112,4 +207,18 @@ export class SoundEngine {
       /* No audio device or a closed context. */
     }
   }
+}
+
+function pluck(c: AudioContext, out: GainNode, at: number, midi: number, low: boolean) {
+  const osc = c.createOscillator()
+  const gain = c.createGain()
+  const duration = low ? 0.27 : 0.18
+  osc.type = low ? 'triangle' : 'square'
+  osc.frequency.value = 440 * 2 ** ((midi - 69) / 12)
+  gain.gain.setValueAtTime(0, at)
+  gain.gain.linearRampToValueAtTime(low ? 0.7 : 0.22, at + 0.008)
+  gain.gain.exponentialRampToValueAtTime(0.001, at + duration)
+  osc.connect(gain).connect(out)
+  osc.start(at)
+  osc.stop(at + duration)
 }

@@ -3,3 +3,10 @@ dist
 .DS_Store
 *.local
 coverage
+data/
+*.sqlite*
+.env
+.env.*
+!.env.example
+*.tmp
+*.log

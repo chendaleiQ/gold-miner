@@ -1,49 +1,69 @@
-import type { GameState, Hook, MineItem, Point, WorldBounds } from '../types/game'
+import type { GameState, Hook, MineItem, Point, WorldProfile } from '../types/game'
+import { LANDSCAPE, patrolBounds } from '../config/world'
 
-export const WORLD: WorldBounds = { left: 0, right: 960, bottom: 640 }
+export const WORLD = LANDSCAPE
 export const REST = 40
-export const MIN_ANGLE = Math.PI / 15
+export const MIN_ANGLE = WORLD.minAngle
 export const MAX_ANGLE = Math.PI - MIN_ANGLE
-const BLAST = 112
 
-export function updateHookPendulum(hook: Hook, dt: number) {
+export function updateHookPendulum(hook: Hook, dt: number, world = WORLD) {
   if (hook.state !== 'swinging') return
-  const arc = MAX_ANGLE - MIN_ANGLE
-  const offset = hook.angle - MIN_ANGLE
-  const travel = ((hook.direction > 0 ? offset : 2 * arc - offset) + dt * 1.31) % (2 * arc)
+  const arc = Math.PI - 2 * world.minAngle
+  const offset = hook.angle - world.minAngle
+  const travel =
+    ((hook.direction > 0 ? offset : 2 * arc - offset) + dt * world.swingSpeed) % (2 * arc)
   hook.direction = travel < arc ? 1 : -1
-  hook.angle = MIN_ANGLE + Math.min(travel, 2 * arc - travel)
+  hook.angle = world.minAngle + Math.min(travel, 2 * arc - travel)
 }
 
 export function launchHook(state: GameState) {
   if (state.phase !== 'playing' || state.hook.state !== 'swinging') return false
   state.hook.state = 'extending'
+  state.hasLaunched = true
   state.sounds.push('launch')
   return true
 }
 
 export function tip(h: Hook): Point {
-  return { x: h.origin.x + h.length * Math.cos(h.angle), y: h.origin.y + h.length * Math.sin(h.angle) }
+  return {
+    x: h.origin.x + h.length * Math.cos(h.angle),
+    y: h.origin.y + h.length * Math.sin(h.angle),
+  }
 }
 
 function popup(s: GameState, p: Point, text: string, color = '#ffe665') {
-  s.popups.push({ x: Math.max(63, Math.min(897, p.x)), y: p.y, text, color, life: 1.15 })
+  s.popups.push({
+    x: Math.max(63, Math.min(s.world.width - 63, p.x)),
+    y: p.y,
+    text,
+    color,
+    life: 1.15,
+  })
 }
 
-function burst(s: GameState, p: Point, explosion: boolean) {
-  const count = explosion ? 35 : 19
+function burst(s: GameState, p: Point, effect: 'explosion' | 'collect' | 'gold' | 'gem') {
+  const explosion = effect === 'explosion'
+  const impact = effect === 'gold' || effect === 'gem'
+  const colors = effect === 'gem' ? ['#fff', '#8bffff', '#6bbcff'] : ['#fff', '#fff790', '#ffb523']
+  const count = explosion ? 35 : impact ? 30 : 19
   for (let i = 0; i < count; i++) {
     const angle = i * 2.4
     const speed = (45 + ((i * 43) % 118)) * (explosion ? 1.6 : 1)
     const smoke = explosion && i % 3 === 0
     const duration = smoke ? 0.85 : 0.32 + (i % 7) * 0.052
     s.particles.push({
-      x: p.x,
-      y: p.y,
+      x: p.x + (impact ? 18 * Math.cos(angle) : 0),
+      y: p.y + (impact ? 18 * Math.sin(angle) : 0),
       vx: speed * Math.cos(angle),
       vy: speed * Math.sin(angle) - 50,
       type: smoke ? 'smoke' : explosion ? 'fire' : 'spark',
-      color: smoke ? '#776070' : explosion ? ['#fff188', '#ff6724', '#ffb323'][i % 3] : '#ffed86',
+      color: smoke
+        ? '#776070'
+        : explosion
+          ? ['#fff188', '#ff6724', '#ffb323'][i % 3]
+          : impact
+            ? colors[i % 3]
+            : '#ffed86',
       life: duration,
       duration,
       size: explosion ? 8 + (i % 13) : 3 + (i % 5),
@@ -65,9 +85,10 @@ export function triggerTntExplosion(state: GameState, tntItem: MineItem) {
     if (visited.has(barrel)) continue
     visited.add(barrel)
     barrel.active = false
-    burst(state, barrel, true)
+    burst(state, barrel, 'explosion')
     for (const item of state.items) {
-      if (!item.active || Math.hypot(item.x - barrel.x, item.y - barrel.y) > BLAST) continue
+      if (!item.active || Math.hypot(item.x - barrel.x, item.y - barrel.y) > state.world.blast)
+        continue
       if (item.kind === 'tnt') pending.push(item)
       item.active = false
     }
@@ -82,7 +103,7 @@ export function useDynamite(s: GameState) {
   h.grabbedItem.active = false
   h.grabbedItem = null
   s.throwing = 0.38
-  burst(s, tip(h), true)
+  burst(s, tip(h), 'explosion')
   s.sounds.push('boom')
   return true
 }
@@ -122,21 +143,22 @@ function collect(s: GameState, item: MineItem) {
   s.money += value
   s.earned += value
   s.collected++
-  burst(s, origin, false)
+  burst(s, origin, 'collect')
 }
 
-export function updateHookMovement(s: GameState, dt: number, bounds: WorldBounds) {
+export function updateHookMovement(s: GameState, dt: number, bounds: WorldProfile) {
   const h = s.hook
   if (s.phase !== 'playing' || dt <= 0) return
-  if (h.state === 'swinging') return updateHookPendulum(h, dt)
+  if (h.state === 'swinging') return updateHookPendulum(h, dt, bounds)
   if (h.state === 'retracting') {
     const item = h.grabbedItem
     const speed = item ? 490 / (1 + item.weight * (s.upgrades.strength ? 0.26 : 0.95)) : 870
-    h.length = Math.max(REST, h.length - dt * speed)
+    h.length = Math.max(REST, h.length - dt * speed * bounds.travelSpeed)
     if (item) Object.assign(item, tip(h))
     if (h.length === REST) {
       h.grabbedItem = null
       h.state = 'swinging'
+      h.angle = Math.max(bounds.minAngle, Math.min(Math.PI - bounds.minAngle, h.angle))
       if (item) collect(s, item)
     }
     return
@@ -150,7 +172,7 @@ export function updateHookMovement(s: GameState, dt: number, bounds: WorldBounds
     (bounds.bottom - h.origin.y) / dy,
     Math.abs(dx) < 1e-9 ? Infinity : (side - h.origin.x) / dx,
   )
-  let end = Math.min(limit, h.length + dt * 560)
+  let end = Math.min(limit, h.length + dt * 560 * bounds.travelSpeed)
   let hit: MineItem | null = null
   for (const item of s.items) {
     if (!item.active) continue
@@ -166,20 +188,28 @@ export function updateHookMovement(s: GameState, dt: number, bounds: WorldBounds
   }
   h.length = end
   if (end >= limit || hit) h.state = 'retracting'
-  if (hit?.kind === 'tnt') triggerTntExplosion(s, hit)
-  else if (hit) {
+  if (hit?.kind === 'tnt') {
+    triggerTntExplosion(s, hit)
+    return true
+  }
+  if (hit) {
     hit.active = false
     h.grabbedItem = hit
     Object.assign(hit, tip(h))
     s.sounds.push('grab')
+    const gem = hit.kind === 'diamond' || hit.kind === 'mole_diamond'
+    if (gem || hit.kind === 'gold_medium' || hit.kind === 'gold_large') {
+      s.hitStop = 0.055
+      s.shake = Math.max(s.shake, 0.13)
+      burst(s, hit, gem ? 'gem' : 'gold')
+    }
   }
 }
 
-export function updateMovingItems(items: MineItem[], dt: number, bounds: WorldBounds) {
+export function updateMovingItems(items: MineItem[], dt: number, bounds: WorldProfile) {
   for (const item of items) {
     if (!item.active || !item.vx) continue
-    const min = Math.max(bounds.left + item.radius, item.homeX - 95)
-    const max = Math.min(bounds.right - item.radius, item.homeX + 95)
+    const { min, max } = patrolBounds(item, bounds)
     item.x += dt * item.vx
     if (item.x >= max || item.x <= min) {
       item.x = Math.max(min, Math.min(max, item.x))

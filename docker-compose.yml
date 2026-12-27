@@ -1,0 +1,15 @@
+services:
+  gold-miner:
+    build: .
+    image: gold-miner:${RELEASE_ID:-local}
+    container_name: gold-miner
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8094:3000"
+    volumes:
+      - /root/gold-miner/data:/data
+    environment:
+      TRUST_PROXY: "1"
+      PORT: "3000"
+      DB_PATH: /data/gold-miner.sqlite
+      NODE_ENV: production
