@@ -2,23 +2,39 @@ import './styles/main.css'
 import { accountDialogs, accountMenu } from './accountMenu'
 import { track } from './analytics'
 import { CloudSync } from './api/cloud'
-import { ApiError, AUTH_KEY, readAuth, submitDailyScore } from './api/client'
+import { ApiError, AUTH_KEY, fetchLeaderboard, readAuth, submitDailyScore } from './api/client'
 import { CanvasRenderer } from './render/canvasRenderer'
 import { SoundEngine } from './audio/soundEngine'
 import {
   advanceFromShop,
   buyShopItem,
+  castUltimate,
   createInitialState,
   enterShop,
   getBeijingDayString,
   startDailyChallenge,
   pickPerk,
+  pickRelic,
   remapWorld,
+  signContract,
   startNewGame,
   tickGame,
   togglePause,
 } from './engine/gameState'
 import { BIOMES, LEVEL_EVENTS } from './config/biomes'
+import { BOSSES, RELICS, RELIC_ORDER, isValidRelicId } from './config/bosses'
+import { CONTRACTS } from './config/contracts'
+import { dailyMiner } from './config/daily'
+import { MINERS, ULTIMATES, isValidMinerId } from './config/miners'
+import { SYNERGIES, activeSynergies, completesSynergy } from './config/synergies'
+import { ACHIEVEMENTS, applyMetaDelta, isMinerUnlocked, loadMeta } from './engine/achievements'
+import {
+  escapeHtml,
+  renderAchievementsModalHtml,
+  renderMinerPickerHtml,
+  showAchievementToast,
+  triggerShareCopy,
+} from './metaMenu'
 import { PERKS } from './config/perks'
 import { launchHook, tugMimic, useDynamite } from './engine/physics'
 import { viewportWorld } from './config/world'
@@ -68,6 +84,7 @@ const guide = `<p class="touch-guide">轻点矿场出钩 · 回收时点炸药�
 <div class="guide">
   <div><kbd>空格</kbd><kbd>↓</kbd><span>放钩</span></div>
   <div><kbd>↑</kbd><kbd>E</kbd><span>炸药</span></div>
+  <div><kbd>Q</kbd><span>大招</span></div>
   <div><kbd>P</kbd><span>暂停</span></div>
   <div><kbd>M</kbd><span>静音</span></div>
 </div>`
@@ -86,25 +103,29 @@ app.innerHTML = `
       <strong id="clock">${icon('time')}<span id="seconds"></span></strong>
       <button class="square" data-action="pause" id="pause" aria-label="暂停游戏" title="暂停（P）">${icon('pause')}</button>
       <button class="square" data-action="sound" id="sound"></button>
+      <div class="boss-bar" hidden></div>
     </header>
     <div class="stage">
       <canvas aria-label="矿场，轻点出钩"></canvas>
-      <div id="mine-status"><span id="biome"></span><span id="combo" hidden></span></div>
+      <div id="mine-status"><span id="biome"></span><div class="synergy-strip" hidden></div><span id="combo" hidden></span></div>
       <div id="tug" hidden>狂点矿场拔河！</div>
       <div id="goal-banner" role="status" hidden>🎉 已达标！继续淘金冲高分！</div>
       <div id="cover">
         <nav class="title-tools">
           <button class="account-pill" data-action="account"></button>
+          <button data-action="achievements">成就</button>
           <button data-action="board">🏆 排行榜</button>
         </nav>
         <div class="hero">
           <h1 data-title="黄金矿工">黄金矿工</h1>
           <p class="record">${icon('trophy')}最高纪录 <b id="record"></b></p>
           <div class="play-options">
+            <div id="miners"></div>
             <div id="title-actions"></div>
             <div class="daily-options">
               <button class="daily-start" data-action="daily">
                 <span id="daily-label"></span><small><time id="today"></time> · 北京时间</small>
+                <small id="daily-miner"></small>
               </button>
               <button data-action="daily-restart" hidden>从第 1 关重开</button>
             </div>
@@ -116,7 +137,10 @@ app.innerHTML = `
     <div id="dock">
       <div id="hint" hidden>轻点矿场出钩</div>
       <div id="survey"><div><b>勘探奖 +$250</b><span id="samples"></span></div><span id="boosts"></span></div>
-      <button data-action="bomb" id="bomb" title="销毁回收中的物品">💣 炸药 <b id="stock"></b></button>
+      <button class="btn-ultimate" data-action="ultimate" disabled>
+        <span class="ultimate-fill"></span><span id="ultimate-label"></span>
+      </button>
+      <button class="btn-bomb" data-action="bomb" id="bomb" title="销毁回收中的物品">💣 炸药 <b id="stock"></b></button>
     </div>
     <div id="overlay" aria-live="polite" hidden></div>
   </section>
@@ -126,6 +150,10 @@ app.innerHTML = `
     <div id="slot-list"></div>
     <div class="save-footer"><button data-action="close-saves">关闭</button></div>
   </dialog>
+  <dialog id="achievements" aria-labelledby="achievements-title">
+    <header class="save-heading"><h2 id="achievements-title">矿工成就</h2>
+      <button data-action="close-achievements">关闭</button></header>
+  </dialog>
   ${accountDialogs}
   <div id="save-error" role="status" hidden>无法写入本机存档，进度可能丢失</div>`
 
@@ -134,6 +162,12 @@ const renderer = new CanvasRenderer(canvas, state.world)
 const overlay = byId('overlay')
 const game = byId('game')
 const menu = byId('save-menu') as HTMLDialogElement
+const achievements = byId('achievements') as HTMLDialogElement
+const bossBar = game.querySelector<HTMLElement>('.boss-bar')!
+const synergyStrip = game.querySelector<HTMLElement>('.synergy-strip')!
+const ultimate = game.querySelector<HTMLButtonElement>('.btn-ultimate')!
+let meta = loadMeta()
+let selectedMiner = meta.selectedMiner
 let menuMode: MenuMode = 'manage'
 let pending = ''
 let lastSave = 0
@@ -237,6 +271,122 @@ function isDailyResult() {
 
 // Replacing this object invalidates any response from a prior attempt.
 let result = { pending: false, rank: 0, error: '' }
+let lastRunBlasts = 0
+let lastRunChests = 0
+let lastBossesDefeated = 0
+let lastContractsCleared = 0
+let lastLevel = 0
+let lastCombo = 0
+let lastRunFevers = 0
+
+// A restored save already contributed its counters. Only credit events after this point.
+function markRunCounters() {
+  lastRunBlasts = state.runBlasts
+  lastRunChests = state.runChests
+  lastBossesDefeated = state.bossesDefeatedCount
+  lastContractsCleared = state.contractsClearedCount
+  lastLevel = state.level
+  lastCombo = state.maxCombo
+  lastRunFevers = state.runFevers
+}
+
+function resetAttempt() {
+  result = { pending: false, rank: 0, error: '' }
+  lastHud = ''
+  markRunCounters()
+  // Restoring a cloud save can establish a new local peak, never a cumulative gain.
+  lastLevel = Math.min(lastLevel, meta.bestLevel)
+  lastCombo = Math.min(lastCombo, meta.bestCombo)
+  lastRunFevers = Math.min(lastRunFevers, meta.bestRunFevers)
+}
+
+const notices: [string, string][] = []
+function showNextUnlock() {
+  const notice = notices[0]
+  if (!notice) return
+  showAchievementToast(game, ...notice)
+  setTimeout(() => {
+    notices.shift()
+    showNextUnlock()
+  }, 3000)
+}
+
+function syncProgress() {
+  const s = state
+  if (s.phase === 'title') return
+  const blasts = s.runBlasts - lastRunBlasts
+  const chests = s.runChests - lastRunChests
+  const bossesDefeated = s.bossesDefeatedCount - lastBossesDefeated
+  const contractsCleared = s.contractsClearedCount - lastContractsCleared
+  const synergiesAwakened = s.newlyAwakenedSynergies.length
+  if (
+    !blasts &&
+    !chests &&
+    !bossesDefeated &&
+    !contractsCleared &&
+    !synergiesAwakened &&
+    s.level <= lastLevel &&
+    s.maxCombo <= lastCombo &&
+    s.runFevers <= lastRunFevers &&
+    s.runBlasts <= meta.bestRunBlasts
+  ) return
+  const update = applyMetaDelta({
+    blasts,
+    chests,
+    bossesDefeated,
+    contractsCleared,
+    synergiesAwakened,
+    level: s.level,
+    combo: s.maxCombo,
+    runFevers: s.runFevers,
+    runBlasts: s.runBlasts,
+  })
+  meta = update.meta
+  markRunCounters()
+  s.newlyAwakenedSynergies.length = 0
+  // The toast helper replaces its previous message, so queue simultaneous unlocks.
+  const idle = !notices.length
+  for (const id of update.newlyUnlockedAchievements) notices.push(['成就解锁', ACHIEVEMENTS[id].name])
+  for (const id of update.newlyUnlockedMiners) notices.push(['新矿工解锁', MINERS[id].name])
+  if (idle) showNextUnlock()
+}
+
+async function loadClassicRank() {
+  const attempt = result
+  const token = cloud.auth?.token
+  if (!token) return
+  try {
+    if (!(await cloud.flush()).ok || result !== attempt || cloud.auth?.token !== token) return
+    const { myEntry } = await fetchLeaderboard(token)
+    if (result === attempt && cloud.auth?.token === token && state.phase === 'gameOver')
+      attempt.rank = myEntry?.rank ?? 0
+  } catch {
+    // Offline results can still be shared without a rank.
+  }
+}
+
+function shareResult(button: HTMLButtonElement) {
+  const s = state
+  if (s.phase !== 'gameOver' && !isDailyResult()) return
+  const topPerks = (Object.keys(PERKS) as PerkId[])
+    .filter((id) => s.perks[id])
+    .map((id) => ({ name: PERKS[id].name, count: s.perks[id]! }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3)
+  void triggerShareCopy({
+    mode: s.mode,
+    day: s.dailyDay,
+    level: s.level,
+    score: s.earned,
+    rank: result.rank,
+    minerName: MINERS[s.minerId].name,
+    synergyNames: activeSynergies(s.perks).map((id) => SYNERGIES[id].name),
+    topPerks,
+    relicNames: RELIC_ORDER.filter((id) => s.relics[id]).map((id) => RELICS[id].name),
+    bossesDefeated: s.bossesDefeatedCount,
+  }, button)
+}
+
 async function postResult(openBoard: boolean) {
   const { dailyDay: day, earned: score, level, maxCombo } = state
   const token = cloud.auth?.token
@@ -280,10 +430,24 @@ async function postResult(openBoard: boolean) {
   }
 }
 
+function contractCard() {
+  if (state.activeContract)
+    return `<div class="contract-card"><span class="contract-signed">已签署 · 下一关：${escapeHtml(CONTRACTS[state.activeContract].name)}</span></div>`
+  if (!state.offeredContract) return ''
+  const contract = CONTRACTS[state.offeredContract]
+  return `<div class="contract-card">
+    <strong>${escapeHtml(contract.icon)} 黑市契约 · ${escapeHtml(contract.name)}</strong>
+    <div class="contract-tags"><span class="contract-reward">${escapeHtml(contract.rewardTag)}</span>
+      <span class="contract-risk">${escapeHtml(contract.riskTag)}</span></div>
+    <button data-action="sign-contract">签署契约</button>
+  </div>`
+}
+
 function panel() {
   const s = state
   const button = (id: string, label: string, style = 'primary') =>
     `<button class="${style}" data-action="${id}">${label}</button>`
+  const share = button('share', '复制战绩口令', 'btn-share')
   if (isDailyResult()) {
     const expired = s.dailyDay !== getBeijingDayString()
     const message = expired
@@ -298,7 +462,7 @@ function panel() {
       ${perkTags() || '<small>本次未获得强化</small>'}
       <div role="status">${message}</div>
       <button class="primary" data-action="daily-result" ${result.pending ? 'disabled' : ''}>${result.pending ? '正在提交…' : label}</button>
-      ${button('daily', '再战今日挑战', 'secondary')}${button('home', '返回主页', 'secondary')}
+      ${share}${button('daily', '再战今日挑战', 'secondary')}${button('home', '返回主页', 'secondary')}
     </div>`
   }
   switch (s.phase) {
@@ -317,20 +481,30 @@ function panel() {
     case 'levelClear':
       return `<h2>第 ${s.level} 关完成！</h2>
       <p>当前金额 <b>$${s.money}</b>　剩余 ${Math.ceil(s.timeLeft)} 秒</p>${button('shop', '继续')}`
+    case 'relicPick':
+      return `<header><small>🏆 击败 Boss</small><h2>挑选一件传说遗物</h2></header>
+        <div class="relic-grid">${s.relicChoices.map((id) => {
+          const relic = RELICS[id]
+          return `<button class="relic-card" data-relic="${escapeHtml(id)}">
+            <b>${escapeHtml(relic.icon)} ${escapeHtml(relic.name)} ×${(s.relics[id] ?? 0) + 1}</b>
+            <small>${escapeHtml(relic.description)}</small></button>`
+        }).join('')}</div>`
     case 'perkPick':
       return `<header><small>过关奖励</small><h2>${s.perkChoices.length} 选 1 矿工强化</h2></header>
         <div class="perk-list">${s.perkChoices
           .map((id) => {
             const current = s.perks[id] ?? 0
-            return `<button data-perk="${id}"><span aria-hidden="true">${perkIcons[id]}</span>
+            const names = completesSynergy(s.perks, id).map((key) => SYNERGIES[key].name).join('、')
+            return `<button class="perk-card${names ? ' will-awaken' : ''}" data-perk="${id}"><span aria-hidden="true">${perkIcons[id]}</span>
             <strong>${PERKS[id].name}</strong><b>Lv.${current} → Lv.${current + 1}</b>
-            <small>${PERKS[id].description}</small></button>`
+            <small>${PERKS[id].description}</small>
+            ${names ? `<span class="awaken-tag">⚡ 即将觉醒：${escapeHtml(names)}</span>` : ''}</button>`
           })
           .join('')}</div>`
     case 'shop':
       return `<header class="shop-header"><h2>矿工商店</h2><b>余额 $${s.money}</b>
       <p>${s.levelEvent === 'black_market' ? '<strong class="sale">商店半价</strong>' : ''}炸药可囤积，其他道具仅下一关有效</p>${perkTags()}</header>
-      <div class="offers">${s.offers
+      <div class="offers">${contractCard()}${s.offers
         .map((o) => {
           const owned = o.id !== 'dynamite' && s.upgrades[o.id]
           return `<button data-buy="${o.id}" ${owned || s.money < o.price ? 'disabled' : ''}>
@@ -344,13 +518,14 @@ function panel() {
       return `<h2>本次采矿结束</h2>
       <p>第 ${s.level} 关 · ${s.timeLeft > 0 ? '矿物已采尽' : '时间到'}，还差 $${s.target - s.money}</p>
       <p>累计收入 <b>$${s.earned}</b>　采集 ${s.collected} 件</p>
-      <p>最高纪录 <b>$${s.highScore.score}</b></p>${button('start', '再来一局')}${button('board', '查看全服榜', 'secondary')}${button('home', '回到首页', 'secondary')}`
+      <p>最高纪录 <b>$${s.highScore.score}</b></p>${button('start', '再来一局')}${share}${button('board', '查看全服榜', 'secondary')}${button('home', '回到首页', 'secondary')}`
     default:
       return ''
   }
 }
 
 function refresh() {
+  syncProgress()
   const s = state
   audio.updateMusic(
     s.phase === 'playing' && !document.hidden && !pageHidden && !blurred,
@@ -365,9 +540,10 @@ function refresh() {
     audio.bgm,
     audio.sfx,
     s.phase === 'shop' ? s.money : 0,
+    s.activeContract,
     date,
     result.pending,
-    result.rank,
+    s.mode === 'daily' ? result.rank : 0,
     result.error,
   ].join()
   if (lastPanel !== key) {
@@ -381,7 +557,11 @@ function refresh() {
       else dailySession = null
       s.activeSlotId = store.activeSlotId
       const resume = loadDailyResume(date)
+      meta = loadMeta()
+      selectedMiner = meta.selectedMiner
+      byId('miners').innerHTML = renderMinerPickerHtml(selectedMiner, meta)
       byId('today').textContent = date
+      byId('daily-miner').textContent = `今日矿工：${MINERS[dailyMiner(date)].name}`
       byId('daily-label').textContent = resume
         ? `继续今日挑战 · 第 ${resume.snapshot.level} 关`
         : '📅 每日挑战 · 同种子无尽冲榜'
@@ -411,7 +591,18 @@ function refresh() {
   const tug = grabbed?.kind === 'mimic_chest'
   const fever = s.feverRemaining > 0
   const heat = Math.round(fever ? (s.feverRemaining * 100) / s.feverDuration : s.feverMeter)
+  const charge = Math.floor(s.ultimateCharge)
+  const countdown = Math.ceil(s.ultimateRemaining)
+  const boss = s.boss
   const hudKey = [
+    s.minerId,
+    charge,
+    countdown,
+    boss?.kind,
+    boss?.hp,
+    boss?.maxHp,
+    boss?.bounty,
+    s.activeContract,
     s.mode,
     s.biome,
     s.levelEvent,
@@ -432,6 +623,32 @@ function refresh() {
   ].join()
   if (lastHud === hudKey) return
   lastHud = hudKey
+  bossBar.hidden = !boss
+  if (boss) {
+    const def = BOSSES[boss.kind]
+    bossBar.innerHTML = `<strong>${def.icon} ${def.name}</strong>
+      <div class="track"><div class="boss-bar-fill" style="width:${100 * boss.hp / boss.maxHp}%"></div></div>
+      <span class="boss-bar-pips" aria-label="生命 ${boss.hp}/${boss.maxHp}">${'●'.repeat(boss.hp)}${'○'.repeat(boss.maxHp - boss.hp)}</span>
+      <b>赏金 $${boss.bounty}</b>`
+  }
+  const contract = s.activeContract && CONTRACTS[s.activeContract]
+  const badges = activeSynergies(s.perks).map((id) => {
+    const synergy = SYNERGIES[id]
+    return `<span class="synergy-badge" title="${escapeHtml(synergy.description)}">${escapeHtml(synergy.icon)} ${escapeHtml(synergy.name)}</span>`
+  })
+  if (contract)
+    badges.unshift(`<span class="contract-signed" title="${escapeHtml(contract.description)}">📜 ${escapeHtml(contract.name)}</span>`)
+  synergyStrip.hidden = !badges.length
+  synergyStrip.innerHTML = badges.join('')
+  const ready = charge >= 100 && !countdown
+  const ability = ULTIMATES[MINERS[s.minerId].ultimate]
+  ultimate.title = `${ability.name}（Q / Shift）· ${ability.description}`
+  ultimate.disabled = !ready || s.phase !== 'playing'
+  ultimate.classList.toggle('ready', ready)
+  ultimate.querySelector<HTMLElement>('.ultimate-fill')!.style.width = charge + '%'
+  byId('ultimate-label').textContent = countdown
+    ? `${ability.icon} ${ability.name} ${countdown}秒`
+    : ready ? '⚡ 释放大招' : `⚡ 大招 ${charge}%`
   byId('amount').classList.toggle('compact', s.target >= 100000)
   byId('money').textContent = '$' + s.money
   byId('target').textContent = '$' + s.target
@@ -494,7 +711,8 @@ function newRun(slotId: SlotId | null) {
   if (!slotId) return showSlots('overwrite')
   accounts.dismiss()
   menu.close()
-  startNewGame(state)
+  startNewGame(state, Math.random, selectedMiner)
+  resetAttempt()
   state.activeSlotId = slotId
   track('game_start')
   autoSave()
@@ -506,6 +724,7 @@ function loadRun(id: SlotId) {
   if (!slot) return renderSlots('存档已不存在')
   accounts.dismiss()
   Object.assign(state, restoreStateFromSnapshot(slot, state.world, state.highScore))
+  resetAttempt()
   track('game_continue')
   saved(setActiveSlotId(id))
   menu.close()
@@ -556,7 +775,6 @@ function beginDaily(resume = false) {
     dailySession = null
     accounts = accountMenu(cloud, afterLogin)
   }
-  result = { pending: false, rank: 0, error: '' }
   if (record) {
     Object.assign(state, restoreDailyResume(record, state.world))
     lastSave = performance.now()
@@ -566,11 +784,20 @@ function beginDaily(resume = false) {
     track('daily_start')
     autoSave()
   }
+  resetAttempt()
 }
 
 function action(id: string) {
   if (id !== 'restart' && id !== 'daily-restart') restart.cancel()
   switch (id) {
+    case 'achievements':
+      achievements.querySelector('.achievements-panel')?.remove()
+      achievements.insertAdjacentHTML('beforeend', renderAchievementsModalHtml(meta))
+      achievements.showModal()
+      break
+    case 'close-achievements':
+      achievements.close()
+      break
     case 'account':
     case 'close-account':
     case 'logout':
@@ -627,6 +854,9 @@ function action(id: string) {
       enterShop(state)
       autoSave()
       break
+    case 'sign-contract':
+      if (signContract(state)) autoSave()
+      break
     case 'next':
       advanceFromShop(state)
       autoSave()
@@ -660,6 +890,9 @@ function action(id: string) {
       if (!tugMimic(state)) launchHook(state)
       else if (state.mode === 'daily') autoSave()
       break
+    case 'ultimate':
+      if (castUltimate(state)) autoSave()
+      break
     case 'bomb':
       if (useDynamite(state)) autoSave()
       break
@@ -690,6 +923,15 @@ app.addEventListener('click', (e) => {
   e.stopPropagation()
   if (button.disabled) return
   button.blur()
+  const miner = button.dataset.miner
+  if (state.phase === 'title' && isValidMinerId(miner) && isMinerUnlocked(meta, miner)) {
+    selectedMiner = miner
+    meta = applyMetaDelta({ selectedMiner }).meta
+    byId('miners').innerHTML = renderMinerPickerHtml(selectedMiner, meta)
+  }
+  const relic = button.dataset.relic
+  if (isValidRelicId(relic) && pickRelic(state, relic)) autoSave()
+  if (button.dataset.action === 'share') return shareResult(button)
   if (button.dataset.op) slotAction(button.dataset.op, Number(button.dataset.slot) as SlotId)
   if (button.dataset.perk && pickPerk(state, button.dataset.perk as PerkId)) autoSave()
   if (button.dataset.buy && buyShopItem(state, button.dataset.buy as ShopItemId)) autoSave()
@@ -698,6 +940,9 @@ app.addEventListener('click', (e) => {
 })
 canvas.addEventListener('contextmenu', (e) => e.preventDefault())
 window.addEventListener('keydown', (e) => {
+  const target = e.target
+  if (e.isComposing || (target instanceof HTMLElement &&
+    (target.isContentEditable || target.matches('input, textarea, select')))) return
   if (document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey || e.repeat)
     return
   if (e.code === 'Space' && e.target instanceof HTMLButtonElement) return
@@ -708,6 +953,8 @@ window.addEventListener('keydown', (e) => {
       state.phase === 'title' ? (preferredSlot(loadSaveStore()) ? 'continue' : 'start') : 'launch',
     )
   else if (['ArrowUp', 'KeyW', 'KeyE'].includes(key)) action('bomb')
+  else if ((key === 'KeyQ' && !e.shiftKey) || key === 'ShiftLeft' || key === 'ShiftRight')
+    action('ultimate')
   else if (['KeyP', 'Escape'].includes(key)) action('pause')
   else if (key === 'KeyM') action('sound')
   else return
@@ -786,6 +1033,8 @@ function frame(now: number) {
     if (finished) track(state.phase === 'levelClear' ? 'level_clear' : 'game_over')
     if (state.mode === 'classic' && (finished || state.highScore.score > previousBest))
       cloud.submit()
+    if (checkpoint && state.mode === 'classic' && state.phase === 'gameOver')
+      void loadClassicRank()
     const grabbed = state.mode === 'daily' && state.sounds.includes('grab')
     if (checkpoint || grabbed || (state.phase === 'playing' && now - lastSave >= 2000))
       autoSave(!!finished)

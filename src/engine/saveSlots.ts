@@ -2,7 +2,7 @@ import { biomeForLevel } from '../config/biomes'
 import { LANDSCAPE, PORTRAIT, patrolBounds } from '../config/world'
 import type { GameState, HighScoreRecord, SlotId } from '../types/game'
 import { levelName } from '../config/levels'
-import { parseSnapshot, type DailySnapshot, type SaveSlotSnapshot } from './snapshot'
+import { copyAbilities, parseSnapshot, type DailySnapshot, type SaveSlotSnapshot } from './snapshot'
 export type { SaveSlotSnapshot } from './snapshot'
 import { createInitialState, remapWorld } from './gameState'
 
@@ -45,6 +45,7 @@ function snapshotProgress(
   const { grabbedItem, origin, ...hook } = s.hook
   return {
     version: 1,
+    ...copyAbilities(s),
     biome: s.biome,
     levelEvent: s.levelEvent,
     perks: { ...s.perks },
@@ -108,11 +109,15 @@ export function restoreStateFromSnapshot(
   const { grabbedItemId, angularVelocity, origin, ...hook } = snap.hook
   const s: GameState = {
     ...initial,
+    ...copyAbilities(snap),
     highScore: highScore ?? initial.highScore,
     activeSlotId: snap.slotId,
     mode: snap.mode ?? 'classic',
     phase:
-      snap.phase === 'levelClear' || snap.phase === 'shop' || snap.phase === 'perkPick'
+      snap.phase === 'levelClear' ||
+      snap.phase === 'shop' ||
+      snap.phase === 'perkPick' ||
+      snap.phase === 'relicPick'
         ? snap.phase
         : 'paused',
     biome: snap.biome ?? biomeForLevel(snap.level),

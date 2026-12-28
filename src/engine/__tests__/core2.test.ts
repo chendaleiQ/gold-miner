@@ -403,7 +403,7 @@ describe('地图事件和每日挑战', () => {
       if (s.levelEvent === 'golden_blitz') break
     }
     expect(s.timeLeft).toBe(42 + 6 * rank)
-    for (const level of [5, 10, 15, 30]) {
+    for (const level of [5, 15, 25, 35]) {
       startLevel(s, level)
       expect(s.levelEvent).toBe('treasure_bonus')
       expect(s.timeLeft).toBe(30 + 6 * rank)
@@ -425,7 +425,7 @@ describe('地图事件和每日挑战', () => {
     for (let level = 1; level <= 55; level++) {
       expect(a.level).toBe(level)
       expect(a.biome).toBe(b.biome)
-      if (level % 5 === 0) expect(a.levelEvent).toBe('treasure_bonus')
+      if (level % 5 === 0) expect(a.levelEvent).toBe(level % 10 === 0 ? 'none' : 'treasure_bonus')
       expect(a.items).toEqual(b.items)
       expect(a.levelEvent).toBe(b.levelEvent)
       expect(a.seed).toBe(b.seed)

@@ -184,7 +184,7 @@ describe('收入与商店', () => {
     expect(s.money).toBe(2000 - price)
     expect(buyShopItem(s, 'dynamite')).toBe(true)
     expect(buyShopItem(s, 'dynamite')).toBe(true)
-    expect(s.dynamiteCount).toBe(3)
+    expect(s.dynamiteCount).toBe(4)
     s.money = 1
     expect(buyShopItem(s, 'rock_book')).toBe(false)
     expect(s.money).toBe(1)
@@ -207,7 +207,7 @@ describe('收入与商店', () => {
     pickPerk(s, s.perkChoices[0])
     expect(Object.values(s.upgrades).some(Boolean)).toBe(false)
     advanceFromShop(s)
-    expect(s.dynamiteCount).toBe(2)
+    expect(s.dynamiteCount).toBe(3)
     expect(s.money).toBe(balance)
   })
 })
@@ -235,13 +235,13 @@ describe('爆炸', () => {
     expect(s.hook.state).toBe('retracting')
     expect(s.hook.grabbedItem).toBeNull()
     expect(deliver(s)).toBe(0)
-    expect(s.dynamiteCount).toBe(1)
+    expect(s.dynamiteCount).toBe(2)
   })
   it('炸药销毁物品并加速收钩，无法重复扣除', () => {
     const s = grab('rock_large'),
       normal = grab('rock_large')
     expect(useDynamite(s)).toBe(true)
-    expect(s.dynamiteCount).toBe(0)
+    expect(s.dynamiteCount).toBe(1)
     expect(s.hook.grabbedItem).toBeNull()
     expect(useDynamite(s)).toBe(false)
     updateHookMovement(s, 0.1, WORLD)
@@ -426,7 +426,7 @@ function bestShot(state: GameState) {
 const maps: [number, LevelEvent][] = []
 for (let level = 1; level <= 15; level++) {
   const events: LevelEvent[] =
-    level === 1
+    level === 1 || level % 10 === 0
       ? ['none']
       : level % 5 === 0
         ? ['treasure_bonus']

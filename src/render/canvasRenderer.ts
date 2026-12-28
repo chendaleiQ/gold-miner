@@ -1,7 +1,8 @@
+import { hasSynergy } from '../config/synergies'
 import { BIOMES } from '../config/biomes'
 import type { BiomeId, GameState, WorldProfile } from '../types/game'
 import { tip } from '../engine/physics'
-import { beam, cart, drawItem, miner, oval, path, rect, star, type Ctx } from './art'
+import { beam, cart, drawBoss, drawItem, miner, oval, path, rect, star, type Ctx } from './art'
 
 const dark = '#382131'
 function landscape(c: Ctx, title: boolean, world: WorldProfile, biome: BiomeId) {
@@ -230,6 +231,15 @@ function hookEffects(c: Ctx, s: GameState, t: number) {
     )
     c.setLineDash([])
   }
+  if (s.ultimateFlash > 0) {
+    const progress = 1 - s.ultimateFlash / 0.7
+    const radius = 24 + 320 * progress
+    c.globalAlpha = 1 - progress
+    oval(c, p.x, p.y, radius, radius, '#98edff19', '#94faff', 8 - progress * 6)
+    oval(c, p.x, p.y, radius - 14, radius - 14, 'transparent', '#fff49f', 2)
+    c.globalAlpha = 1
+  }
+  const electro = s.magnetArcs.length && hasSynergy(s.perks, 'electro_storm')
   for (const arc of s.magnetArcs) {
     c.globalAlpha = Math.min(1, arc.life * 6)
     const line = [arc.x, arc.y]
@@ -240,8 +250,9 @@ function hookEffects(c: Ctx, s: GameState, t: number) {
       )
     }
     line.push(p.x, p.y)
-    path(c, line, '', '#378aff', 5)
-    path(c, line, '', '#bbffff', 2)
+    path(c, line, '', electro ? '#26eaff' : '#378aff', electro ? 7 : 5)
+    path(c, line, '', electro ? '#ffe376' : '#bbffff', 2)
+    if (electro) star(c, arc.x, arc.y, 11, '#ffda55')
   }
   c.globalAlpha = 1
   if (s.feverRemaining > 0) {
@@ -408,12 +419,18 @@ export class CanvasRenderer {
       return
     }
     c.translate(Math.sin(t * 143) * s.shake * 20, Math.cos(t * 171) * s.shake * 15)
-    for (const i of s.items) if (i.active) drawItem(c, i.kind, i.x, i.y, i.radius, t, i)
+    const frozen = s.ultimateRemaining > 0
+    for (const i of s.items)
+      if (i.active) drawItem(c, i.kind, i.x, i.y, i.radius, frozen && i.vx ? 0 : t, i)
+    if (s.boss) drawBoss(c, s.boss, frozen ? 0 : t)
     winch(c, s, t)
     for (const p of s.particles) {
       c.globalAlpha = Math.min(1, p.life * 3)
       const r = (p.size * p.life) / p.duration
-      if (p.type === 'spark') star(c, p.x, p.y, r, p.color)
+      if (p.type === 'shockwave') {
+        const radius = p.size - r
+        oval(c, p.x, p.y, radius, radius, 'transparent', p.color, 5)
+      } else if (p.type === 'spark') star(c, p.x, p.y, r, p.color)
       else if (p.type === 'shard') {
         c.save()
         c.translate(p.x, p.y)
@@ -434,14 +451,20 @@ export class CanvasRenderer {
     }
     c.globalAlpha = 1
     const fever = s.feverRemaining > 0
-    if (s.phase === 'playing' && (fever || s.timeLeft <= 10)) {
+    if (s.phase === 'playing' && (frozen || fever || s.timeLeft <= 10)) {
       const { width, height } = s.world
       c.setTransform(this.scale, 0, 0, this.scale, 0, 0)
       // Align the flash with the exact second used by the HUD and tick sound.
-      const color = fever ? '#ffcc24' : '#ff4127'
-      c.globalAlpha = fever
-        ? 0.42 + 0.13 * Math.sin(t * 7)
-        : 0.18 + 0.29 * Math.max(0, Math.cos(s.timeLeft * Math.PI * 2)) ** 2
+      if (frozen) {
+        c.fillStyle = '#79cfff21'
+        c.fillRect(0, 0, width, height)
+      }
+      const color = frozen ? '#8cfaff' : fever ? '#ffcc24' : '#ff4127'
+      c.globalAlpha = frozen
+        ? 0.66
+        : fever
+          ? 0.42 + 0.13 * Math.sin(t * 7)
+          : 0.18 + 0.29 * Math.max(0, Math.cos(s.timeLeft * Math.PI * 2)) ** 2
       for (const horizontal of [true, false]) {
         const edge = c.createLinearGradient(0, 0, horizontal ? width : 0, horizontal ? 0 : height)
         edge.addColorStop(0, color)

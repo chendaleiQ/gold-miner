@@ -1,9 +1,18 @@
+import type { SynergyId } from '../config/synergies'
+import type { MinerId } from '../config/miners'
+import type { BossKind, RelicId, Relics } from '../config/bosses'
+import type { ContractId } from '../config/contracts'
+
+export type { SynergyId, MinerId, BossKind, RelicId, Relics, ContractId }
+export type { UltimateId } from '../config/miners'
+
 export type GamePhase =
   | 'title'
   | 'levelIntro'
   | 'playing'
   | 'paused'
   | 'levelClear'
+  | 'relicPick'
   | 'perkPick'
   | 'shop'
   | 'gameOver'
@@ -103,7 +112,7 @@ export interface Particle extends Point {
   size: number
   life: number
   duration: number
-  type: 'spark' | 'fire' | 'smoke' | 'shard'
+  type: 'spark' | 'fire' | 'smoke' | 'shard' | 'shockwave'
 }
 export interface FloatingText extends Point {
   text: string
@@ -152,7 +161,49 @@ export type SoundEvent =
   | 'mimicTug'
   | 'perkPick'
   | 'feverStart'
-export interface GameState {
+  | 'synergyAwaken'
+  | 'bossHit'
+  | 'bossDefeat'
+  | 'ultimateCast'
+  | 'contractSign'
+  | 'relicPick'
+
+export interface BossState extends Point {
+  stepRemainder?: number
+  kind: BossKind
+  radius: number
+  vx: number
+  hp: number
+  maxHp: number
+  bounty: number
+  stunTimer: number
+  stealCooldown: number
+  orbitAngle: number
+  shieldAngles: number[]
+  hitFlash: number
+}
+
+export interface RunAbilities {
+  minerId: MinerId
+  relics: Relics
+  relicChoices: RelicId[]
+  activeContract: ContractId | null
+  offeredContract: ContractId | null
+  ultimateCharge: number
+  ultimateRemaining: number
+  ultimateDuration: number
+  boss: BossState | null
+  bossDefeated: boolean
+  bossesDefeatedCount: number
+  contractsClearedCount: number
+  runFevers: number
+  runBlasts: number
+  runChests: number
+}
+
+export interface GameState extends RunAbilities {
+  newlyAwakenedSynergies: SynergyId[]
+  ultimateFlash: number
   mode: GameMode
   dailyDay: string | null
   dailyRunId: string | null

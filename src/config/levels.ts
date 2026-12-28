@@ -333,8 +333,16 @@ export function populateLevel(
   event: LevelEvent,
   rng: () => number,
   mirror = false,
+  treasureRng?: () => number,
 ) {
-  const items = config.items.map(({ kind, x, y }) => {
+  // Reserve a rock before event replacements, even on a diamond rush.
+  const rocks = config.items.filter((item) => item.kind.startsWith('rock_'))
+  const treasure = treasureRng && rocks[Math.floor(treasureRng() * rocks.length)]
+  const items = config.items.map((slot) => {
+    const { x, y } = slot
+    let kind = slot.kind
+    if (treasureRng && slot === treasure)
+      kind = treasureRng() < 0.5 ? 'mystery_bag' : 'frozen_chest'
     if (event === 'heavy_vein') {
       if (kind === 'gold_small') kind = 'gold_large'
       else if (kind === 'gold_medium') kind = 'mythril'

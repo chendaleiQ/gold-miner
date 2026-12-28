@@ -160,6 +160,34 @@ export class SoundEngine {
         src.start()
       }
       switch (event) {
+        case 'synergyAwaken':
+          tone(330, 0.42, 0, 1320, 'triangle')
+          notes([880, 1320, 1760, 2640], 0.06)
+          break
+        case 'bossHit':
+          noise(0.13, 2300)
+          tone(245, 0.2, 0, 52, 'triangle')
+          tone(830, 0.09, 0.02, 540)
+          break
+        case 'bossDefeat':
+          noise(0.64, 970)
+          tone(177, 0.56, 0, 30, 'triangle')
+          notes([392, 587, 784, 1175, 1568], 0.11)
+          break
+        case 'ultimateCast':
+          tone(82, 0.46, 0, 1640, 'triangle')
+          tone(1318, 0.32, 0.1, 330)
+          noise(0.28, 3400)
+          break
+        case 'contractSign':
+          noise(0.09, 4300)
+          tone(230, 0.11, 0.06, 95, 'triangle')
+          tone(790, 0.16, 0.11, 1047)
+          break
+        case 'relicPick':
+          notes([659, 988, 1319, 1976, 2637], 0.075)
+          tone(330, 0.55, 0, 660)
+          break
         case 'iceShatter':
           notes([3136, 2217, 3520, 1568], 0.032)
           noise(0.23, 7800)

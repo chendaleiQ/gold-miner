@@ -38,6 +38,20 @@ it('only restarts from pause on a second tap, preserving backups and clearing st
   expect(
     [...document.querySelectorAll<HTMLButtonElement>('#hud button')].map((el) => el.dataset.action),
   ).toEqual(['pause', 'sound'])
+  for (const tag of ['input', 'textarea', 'select', 'div']) {
+    const field = document.createElement(tag)
+    if (tag === 'div') field.contentEditable = 'true'
+    document.body.append(field)
+    for (const code of ['Space', 'KeyQ', 'ShiftLeft', 'KeyP', 'KeyM']) {
+      const event = new KeyboardEvent('keydown', { code, bubbles: true, cancelable: true })
+      field.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+    }
+    field.remove()
+  }
+  const composing = new KeyboardEvent('keydown', { code: 'Space', isComposing: true, cancelable: true })
+  window.dispatchEvent(composing)
+  expect(composing.defaultPrevented).toBe(false)
   click('continue')
   expect(button('restart').textContent).toBe('重新开始')
   click('restart')
@@ -63,7 +77,8 @@ it('only restarts from pause on a second tap, preserving backups and clearing st
     earned: 0,
     level: 1,
     phase: 'levelIntro',
-    dynamiteCount: 1,
+    minerId: 'veteran',
+    dynamiteCount: 2,
     goalCelebrated: false,
   })
   expect(store.slots[3]).toBeNull()

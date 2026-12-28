@@ -1,11 +1,23 @@
 // Shared with the Node 24 server. Runtime imports need explicit extensions.
 import { BIOMES, biomeForLevel, LEVEL_EVENTS, levelSeconds } from '../config/biomes.ts'
+import {
+  BOSS_STEP,
+  RELICS,
+  RELIC_ORDER,
+  isBossLevel,
+  bossKindForLevel,
+  bossHpForLevel,
+  isValidRelicId,
+} from '../config/bosses.ts'
+import { MINERS, ULTIMATES, isValidMinerId } from '../config/miners.ts'
+import { isValidContractId } from '../config/contracts.ts'
 import { MAX_FEVER_DURATION, PERKS } from '../config/perks.ts'
 import { ITEMS, SHOP_ITEMS } from '../config/items.ts'
 import { levelName } from '../config/levels.ts'
 import { LANDSCAPE, PORTRAIT } from '../config/world.ts'
 import type {
   BiomeId,
+  RunAbilities,
   GamePhase,
   LevelEvent,
   PerkId,
@@ -21,7 +33,7 @@ import type {
 
 type SavedPhase = Exclude<GamePhase, 'title' | 'gameOver' | 'dailyComplete'>
 type SavedItem = MineItem & { id: number; facing: number; patrolMinX: number; patrolMaxX: number }
-interface RunProgress {
+interface RunProgress extends Partial<RunAbilities> {
   version: 1
   biome?: BiomeId
   levelEvent?: LevelEvent
@@ -69,7 +81,15 @@ export interface DailySnapshot extends RunProgress {
 
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0
 const between = (n: number, min: number, max: number) => Number.isFinite(n) && n >= min && n <= max
-const phases: SavedPhase[] = ['levelIntro', 'playing', 'paused', 'shop', 'levelClear', 'perkPick']
+const phases: SavedPhase[] = [
+  'levelIntro',
+  'playing',
+  'paused',
+  'shop',
+  'levelClear',
+  'perkPick',
+  'relicPick',
+]
 
 export const LEADERBOARD_MAX_SCORE = 10_000_000
 const SNAPSHOT_MAX_SCORE = 1_000_000_000
@@ -84,6 +104,112 @@ export function validRecord(score: unknown, level: unknown) {
     level >= 1 &&
     level <= 9999
   )
+}
+
+function validAbilities(s: RunProgress) {
+  if (s.minerId !== undefined && !isValidMinerId(s.minerId)) return false
+  const { relics = {}, relicChoices = [], boss: b } = s
+  if (!relics || typeof relics !== 'object' || Array.isArray(relics)) return false
+  for (const [id, stacks] of Object.entries(relics)) {
+    if (!isValidRelicId(id) || !count(stacks) || stacks > RELICS[id].maxStack) return false
+  }
+  if (
+    !Array.isArray(relicChoices) ||
+    relicChoices.length > RELIC_ORDER.length ||
+    (s.phase === 'relicPick') !== relicChoices.length > 0 ||
+    (s.phase === 'relicPick' && !s.bossDefeated) ||
+    new Set(relicChoices).size !== relicChoices.length ||
+    !relicChoices.every((id) => isValidRelicId(id) && (relics[id] ?? 0) < RELICS[id].maxStack)
+  )
+    return false
+  if (s.activeContract != null && !isValidContractId(s.activeContract)) return false
+  if (
+    s.offeredContract != null &&
+    (!isValidContractId(s.offeredContract) || s.activeContract != null || s.phase !== 'shop')
+  )
+    return false
+  const duration = ULTIMATES[MINERS[s.minerId ?? 'veteran'].ultimate].duration
+  if (s.ultimateCharge !== undefined && !between(s.ultimateCharge, 0, 100)) return false
+  if (s.ultimateDuration !== undefined && !between(s.ultimateDuration, 0, duration)) return false
+  if (
+    s.ultimateRemaining !== undefined &&
+    !between(s.ultimateRemaining, 0, s.ultimateDuration ?? duration)
+  )
+    return false
+  for (const n of [
+    s.bossesDefeatedCount,
+    s.contractsClearedCount,
+    s.runFevers,
+    s.runBlasts,
+    s.runChests,
+  ])
+    if (n !== undefined && !count(n)) return false
+  if (s.bossDefeated !== undefined && typeof s.bossDefeated !== 'boolean') return false
+  if ((b != null || s.bossDefeated) && !isBossLevel(s.level)) return false
+  if (b == null) return true
+  const w = s.worldProfile === 'portrait' ? PORTRAIT : LANDSCAPE
+  return (
+    !s.bossDefeated &&
+    b.kind === bossKindForLevel(s.level) &&
+    b.maxHp === bossHpForLevel(b.kind, s.level) &&
+    count(b.hp) &&
+    b.hp > 0 &&
+    b.hp <= b.maxHp &&
+    count(b.bounty) &&
+    b.bounty <= SNAPSHOT_MAX_SCORE &&
+    between(b.radius, 1, 60) &&
+    between(b.x, w.left + b.radius, w.right - b.radius) &&
+    between(b.y, w.surface + b.radius, w.bottom - b.radius) &&
+    between(b.vx, -1000, 1000) &&
+    (b.stepRemainder === undefined ||
+      (between(b.stepRemainder, 0, BOSS_STEP) && b.stepRemainder < BOSS_STEP)) &&
+    between(b.hitFlash, 0, 1) &&
+    between(b.stunTimer, 0, 5) &&
+    between(b.stealCooldown, 0, 10) &&
+    between(b.orbitAngle, 0, Math.PI * 2) &&
+    Array.isArray(b.shieldAngles) &&
+    b.shieldAngles.length === (b.kind === 'mole_king' ? 0 : b.hp) &&
+    b.shieldAngles.every((a) => between(a, 0, Math.PI * 2))
+  )
+}
+
+// Shared by the local serializer, legacy hydration and the server's allowlist.
+export function copyAbilities(s: Partial<RunAbilities>): RunAbilities {
+  const b = s.boss
+  return {
+    minerId: s.minerId ?? 'veteran',
+    relics: { ...s.relics },
+    relicChoices: [...(s.relicChoices ?? [])],
+    activeContract: s.activeContract ?? null,
+    offeredContract: s.offeredContract ?? null,
+    ultimateCharge: s.ultimateCharge ?? 0,
+    ultimateDuration: s.ultimateDuration ?? s.ultimateRemaining ?? 0,
+    ultimateRemaining: s.ultimateRemaining ?? 0,
+    boss: b
+      ? {
+          kind: b.kind,
+          x: b.x,
+          y: b.y,
+          radius: b.radius,
+          vx: b.vx,
+          hp: b.hp,
+          maxHp: b.maxHp,
+          bounty: b.bounty,
+          stepRemainder: b.stepRemainder ?? 0,
+          stunTimer: b.stunTimer,
+          stealCooldown: b.stealCooldown,
+          orbitAngle: b.orbitAngle,
+          shieldAngles: [...b.shieldAngles],
+          hitFlash: b.hitFlash,
+        }
+      : null,
+    bossDefeated: s.bossDefeated ?? false,
+    bossesDefeatedCount: s.bossesDefeatedCount ?? 0,
+    contractsClearedCount: s.contractsClearedCount ?? 0,
+    runFevers: s.runFevers ?? 0,
+    runBlasts: s.runBlasts ?? 0,
+    runChests: s.runChests ?? 0,
+  }
 }
 
 function validProgress(s: SaveSlotSnapshot | DailySnapshot) {
@@ -131,6 +257,7 @@ function validProgress(s: SaveSlotSnapshot | DailySnapshot) {
         perks.time_hourglass,
         s.biome,
         perks.clockwork_overdrive,
+        s.relics?.chrono_prism,
       ),
     )
   )
@@ -168,6 +295,7 @@ function validRun(s: SaveSlotSnapshot | DailySnapshot) {
     (s.targetScore < 1 && s.levelEvent !== 'treasure_bonus') ||
     s.seed > 0xffffffff ||
     s.survey > 7 ||
+    !validAbilities(s) ||
     !validProgress(s) ||
     !between(s.introTimer, 0, 1.8) ||
     !SHOP_ITEMS.every(({ id }) => id === 'dynamite' || typeof s.upgrades?.[id] === 'boolean')
@@ -270,6 +398,7 @@ function cleanProgress(s: RunProgress): RunProgress {
   const { state, origin, angle, direction, length, grabbedItemId, angularVelocity } = s.hook
   return {
     version: 1,
+    ...copyAbilities(s),
     biome: s.biome ?? biomeForLevel(s.level),
     levelEvent: s.levelEvent ?? 'none',
     perks: { ...s.perks },

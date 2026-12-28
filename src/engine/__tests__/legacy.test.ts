@@ -81,6 +81,27 @@ it('旧版 26、27 关商店快照从本机和 SQLite 原样读入，保留购�
   }
 })
 
+it('合成的第 45 关 v1 商店档补齐默认状态，重存后金额和购买记录不变', () => {
+  const old = { ...originals[0], level: 45, score: 349555, earned: 349875,
+    levelStartScore: 340000, targetScore: 349000 }
+  expect(old.version).toBe(1)
+  const defaults = {
+    phase: 'shop', level: 45, money: 349555, earned: old.earned,
+    offers: old.shopOffers, upgrades: old.upgrades, perks: {}, perkChoices: [],
+    minerId: 'veteran', relics: {}, relicChoices: [], activeContract: null, offeredContract: null,
+    ultimateCharge: 0, ultimateRemaining: 0, ultimateDuration: 0, boss: null, bossDefeated: false,
+    bossesDefeatedCount: 0, contractsClearedCount: 0, runFevers: 0, runBlasts: 0, runChests: 0,
+  }
+  const state = restoreStateFromSnapshot(parseSnapshot(old, 1)!)
+  expect(state).toMatchObject(defaults)
+  const saved = createSnapshotFromState(state, 1)
+  expect(saved).toMatchObject({ version: 1, level: 45, score: 349555, targetScore: old.targetScore,
+    levelStartScore: old.levelStartScore })
+  const parsed = parseSnapshot(JSON.parse(JSON.stringify(saved)), 1)
+  expect(parsed).toEqual(saved)
+  expect(restoreStateFromSnapshot(parsed!)).toMatchObject(defaults)
+})
+
 it('天赋选择界面与狂热状态经读档保持一致，禁止重复领取', () => {
   const s = createInitialState()
   s.perks = { time_hourglass: 3, combo_master: 1 }

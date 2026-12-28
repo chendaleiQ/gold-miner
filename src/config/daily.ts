@@ -1,3 +1,6 @@
+import { MINER_ORDER, type MinerId } from './miners.ts'
+import { rollContract, type ContractId } from './contracts.ts'
+import { RELIC_ORDER, type RelicId } from './bosses.ts'
 import { rollPerkChoices } from './perks.ts'
 import { BIOMES, rollLevelEvent } from './biomes.ts'
 import type { BiomeId, LevelEvent, Perks } from '../types/game'
@@ -34,4 +37,18 @@ export function dailyEvent(day: string, level: number) {
     event = rollLevelEvent(n, randomStream(`${day}:${n}:event`), event)
   }
   return event
+}
+
+export function dailyMiner(day: string): MinerId {
+  return MINER_ORDER[Math.floor(randomStream(`${day}:miner`)() * MINER_ORDER.length)]
+}
+
+export function dailyContract(day: string, level: number): ContractId | null {
+  return rollContract(level, randomStream(`${day}:${level}:contract`))
+}
+
+export function dailyRelicDraft(day: string, level: number): RelicId[] {
+  const rng = randomStream(`${day}:${level}:relics`)
+  const pool = [...RELIC_ORDER]
+  return RELIC_ORDER.map(() => pool.splice(Math.floor(rng() * pool.length), 1)[0])
 }

@@ -1,4 +1,4 @@
-import type { GameState, MineItemKind } from '../types/game'
+import type { BossState, GameState, MineItemKind } from '../types/game'
 import { ITEMS } from '../config/items'
 
 export type Ctx = CanvasRenderingContext2D
@@ -349,5 +349,49 @@ export function cart(c: Ctx, x: number, y: number, scale: number, t: number) {
   c.restore()
   rect(c, -82, -80, 164, 13, 3, '#827b8d', ink, 4)
   rect(c, -78, -78, 156, 4, 1, '#cebfbb')
+  c.restore()
+}
+
+export function drawBoss(c: Ctx, boss: BossState, t: number) {
+  c.save()
+  c.translate(boss.x, boss.y)
+  const mole = boss.kind === 'mole_king'
+  const lunging = mole && boss.stealCooldown < 1 && !boss.stunTimer
+  const aura = c.createRadialGradient(0, 0, 16, 0, 0, 56)
+  aura.addColorStop(0, lunging ? '#fff58e' : mole ? '#ffbd4577' : '#ff4a00eb')
+  aura.addColorStop(1, '#ff840000')
+  c.fillStyle = aura
+  c.fillRect(-56, -56, 112, 112)
+  if (mole) {
+    if (lunging) oval(c, 0, 0, 45 + 3 * Math.sin(t * 15), 38, '#ffcc352a', '#ffe36b', 3)
+    drawItem(c, 'mole', 0, 0, boss.radius, t, { vx: boss.vx, active: !boss.stunTimer })
+    path(c, [-21, -42, -10, -34, 0, -48, 10, -34, 21, -42, 16, -20, -16, -20], '#ffb629', ink, 3)
+    rect(c, -18, -26, 36, 7, 3, '#ffdf53', ink)
+    oval(c, 0, -31, 4, 5, '#e4355d', '#fff399')
+    star(c, 10, -23, 5)
+  } else {
+    path(c, [-30, -11, -16, -29, 12, -33, 31, -8, 25, 17, 0, 34, -25, 16], '#ba2d1e', ink, 4)
+    path(c, [-30, -11, -16, -29, 12, -33, -4, -14], '#ff8644')
+    path(c, [12, -33, 31, -8, 8, 10, -4, -14], '#ff5c11')
+    path(c, [-25, 16, -4, -14, 8, 10, 0, 34], '#ffae15')
+    path(c, [0, -20, 14, -3, 0, 20, -14, -3], '#fff8a2', '#ffda2d', 4)
+    star(c, 0, -3, 9)
+    for (const offset of boss.shieldAngles) {
+      const a = boss.orbitAngle + offset
+      const x = Math.cos(a) * 43,
+        y = Math.sin(a) * 42
+      oval(c, x, y, 12, 12, '#ff9c1d')
+      drawItem(c, 'rock_small', x, y, 10, t)
+    }
+  }
+  if (boss.hitFlash > 0) {
+    c.globalAlpha = boss.hitFlash * 3
+    oval(c, 0, 0, boss.radius, boss.radius, 'white')
+    c.globalAlpha = 1
+  }
+  const width = boss.maxHp * 13 + 5
+  rect(c, -width / 2, -71, width, 15, 7, '#291429', '#ffda85')
+  for (let i = 0; i < boss.maxHp; i++)
+    rect(c, -width / 2 + 4 + i * 13, -67, 10, 7, 3, i < boss.hp ? '#ff5d43' : '#603a4a')
   c.restore()
 }

@@ -1,3 +1,4 @@
+import { isBossLevel, RELICS } from './bosses.ts'
 import type { BiomeId, GameMode, LevelEvent } from '../types/game'
 
 export const BIOMES = {
@@ -58,7 +59,7 @@ export function rollLevelEvent(
   rng = Math.random,
   prevEvent?: LevelEvent,
 ): LevelEvent {
-  if (level === 1) return 'none'
+  if (level === 1 || isBossLevel(level)) return 'none'
   if (level % 5 === 0) return 'treasure_bonus'
   const roll = rng()
   if (roll < 0.12) return 'none'
@@ -66,7 +67,13 @@ export function rollLevelEvent(
   return events[Math.min(events.length - 1, Math.floor(((roll - 0.12) / 0.88) * events.length))]
 }
 
-export function levelSeconds(event: LevelEvent, hourglass = 0, biome?: BiomeId, overdrive = 0) {
+export function levelSeconds(
+  event: LevelEvent,
+  hourglass = 0,
+  biome?: BiomeId,
+  overdrive = 0,
+  prism = 0,
+) {
   const base =
     event === 'treasure_bonus'
       ? 30
@@ -75,5 +82,11 @@ export function levelSeconds(event: LevelEvent, hourglass = 0, biome?: BiomeId, 
         : event === 'magnetic_storm' || event === 'fever_fiesta'
           ? 55
           : 60
-  return base + 6 * hourglass + (biome === 'frost_tomb' ? 4 : 0) + Math.min(30, 2 * overdrive)
+  return (
+    base +
+    6 * hourglass +
+    (biome === 'frost_tomb' ? 4 : 0) +
+    Math.min(30, 2 * overdrive) +
+    10 * Math.min(prism, RELICS.chrono_prism.maxStack)
+  )
 }
