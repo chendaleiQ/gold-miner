@@ -1,5 +1,8 @@
 type GameEvent =
   | 'game_start'
+  | 'daily_start'
+  | 'daily_complete'
+  | 'daily_submit'
   | 'game_continue'
   | 'level_clear'
   | 'game_over'

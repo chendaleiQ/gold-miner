@@ -1,5 +1,47 @@
 export type GamePhase =
-  'title' | 'levelIntro' | 'playing' | 'paused' | 'levelClear' | 'shop' | 'gameOver'
+  | 'title'
+  | 'levelIntro'
+  | 'playing'
+  | 'paused'
+  | 'levelClear'
+  | 'perkPick'
+  | 'shop'
+  | 'gameOver'
+  | 'dailyComplete'
+export type GameMode = 'classic' | 'daily'
+export type BiomeId = 'gold_valley' | 'crystal_cavern' | 'frost_tomb' | 'lava_core'
+export type LevelEvent =
+  | 'none'
+  | 'diamond_rush'
+  | 'mole_frenzy'
+  | 'tnt_party'
+  | 'golden_blitz'
+  | 'treasure_bonus'
+  | 'heavy_vein'
+  | 'chest_vault'
+  | 'magnetic_storm'
+  | 'fever_fiesta'
+  | 'black_market'
+export type PerkId =
+  | 'laser_sight'
+  | 'combo_master'
+  | 'magnet_claw'
+  | 'tnt_salvage'
+  | 'turbo_winch'
+  | 'wide_claw'
+  | 'time_hourglass'
+  | 'golden_luck'
+  | 'heavy_lifter'
+  | 'fever_extend'
+  | 'midas_touch'
+  | 'frost_breaker'
+  | 'bounty_hunter'
+  | 'shop_vip'
+  | 'crit_hook'
+  | 'interest_vault'
+  | 'gold_mastery'
+  | 'clockwork_overdrive'
+export type Perks = Partial<Record<PerkId, number>>
 export type SlotId = 1 | 2 | 3
 export type ResumePhase = 'playing' | 'levelIntro'
 export type HookState = 'swinging' | 'extending' | 'retracting'
@@ -14,6 +56,9 @@ export type MineItemKind =
   | 'tnt'
   | 'mole'
   | 'mole_diamond'
+  | 'frozen_chest'
+  | 'mimic_chest'
+  | 'mythril'
 export type ShopItemId = 'dynamite' | 'strength' | 'clover' | 'rock_book' | 'diamond_polish'
 export interface ShopItem {
   id: ShopItemId
@@ -34,6 +79,7 @@ export interface MineItem extends Point {
   active: boolean
   vx: number
   homeX: number
+  iceIntact?: boolean
 }
 export interface LevelConfig {
   level: number
@@ -57,7 +103,7 @@ export interface Particle extends Point {
   size: number
   life: number
   duration: number
-  type: 'spark' | 'fire' | 'smoke'
+  type: 'spark' | 'fire' | 'smoke' | 'shard'
 }
 export interface FloatingText extends Point {
   text: string
@@ -101,7 +147,25 @@ export type SoundEvent =
   | 'over'
   | 'grab'
   | 'bonus'
+  | 'iceShatter'
+  | 'magnetPull'
+  | 'mimicTug'
+  | 'perkPick'
+  | 'feverStart'
 export interface GameState {
+  mode: GameMode
+  dailyDay: string | null
+  dailyRunId: string | null
+  biome: BiomeId
+  levelEvent: LevelEvent
+  perks: Perks
+  perkChoices: PerkId[]
+  combo: number
+  maxCombo: number
+  feverMeter: number
+  feverRemaining: number
+  feverDuration: number
+  magnetArcs: (Point & { life: number })[]
   world: WorldProfile
   phase: GamePhase
   resumePhase: ResumePhase

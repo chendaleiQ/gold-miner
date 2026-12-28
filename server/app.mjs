@@ -2,7 +2,8 @@ import { BlockList, isIP } from 'node:net'
 import { createServer } from 'node:http'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
-import { maskPhone, openDatabase } from './db.mjs'
+import { sanitizeName, openDatabase } from './db.mjs'
+import { getBeijingDayString } from '../src/config/daily.ts'
 import { validSnapshot, validRecord } from '../src/engine/snapshot.ts'
 
 /** @typedef {import('node:http').IncomingMessage} Request */
@@ -20,7 +21,7 @@ class HttpError extends Error {
 function json(res, data, status = 200) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
-    'Cache-Control': 'no-store',
+    'Cache-Control': res.getHeader('Cache-Control') ?? 'no-store',
   })
   res.end(JSON.stringify(data))
 }
@@ -48,12 +49,9 @@ async function readBody(req) {
 /** @param {unknown} value */
 function nickname(value) {
   if (typeof value !== 'string') throw new HttpError(400, '请输入昵称')
-  const name = value
-    .normalize('NFKC')
-    .replace(/[\p{Cc}\p{Cf}<>]/gu, '')
-    .trim()
+  const name = sanitizeName(value)
   if (!name || [...name].length > 16) throw new HttpError(400, '昵称需为 1 至 16 个字')
-  return name.replace(/1[3-9]\d{9}/g, maskPhone)
+  return name
 }
 
 const privatePeers = new BlockList()
@@ -175,7 +173,20 @@ export function createApp({ dbPath, distDir = 'dist', rateLimit = 120 } = {}) {
     }
     const token = /^Bearer ([a-f0-9]{64})$/i.exec(req.headers.authorization ?? '')?.[1] ?? ''
     const phone = db.authenticate(token)
-    if (method === 'GET' && url === '/api/leaderboard') return json(res, db.leaderboard(phone))
+    if (method === 'GET' && (url === '/api/leaderboard' || url === '/api/daily-leaderboard')) {
+      res.setHeader('Cache-Control', 'no-store, private')
+      if (url === '/api/leaderboard') return json(res, db.leaderboard(phone))
+      const days = new URL(req.url ?? '/', 'http://localhost').searchParams.getAll('day')
+      const day = days[0] ?? getBeijingDayString()
+      if (
+        days.length > 1 ||
+        !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+        !Number.isFinite(Date.parse(day)) ||
+        new Date(day).toISOString().slice(0, 10) !== day
+      )
+        throw new HttpError(400, '日期无效')
+      return json(res, db.dailyLeaderboard(day, phone))
+    }
     if (!phone) throw new HttpError(401, '请先登录')
     if (method === 'GET' && url === '/api/auth/me') return json(res, db.profile(phone))
     if (method === 'PATCH' && url === '/api/auth/profile')
@@ -215,6 +226,24 @@ export function createApp({ dbPath, distDir = 'dist', rateLimit = 120 } = {}) {
       const result = db.put(phone, snapshot, setActive !== false, revision)
       if (!result) throw new HttpError(409, '存档版本已更新')
       return json(res, result)
+    }
+    if (method === 'POST' && url === '/api/daily-leaderboard/submit') {
+      const { day, score, level, maxCombo } = data
+      if (day !== getBeijingDayString()) throw new HttpError(400, '仅可提交北京时间今天的成绩')
+      if (
+        typeof score !== 'number' ||
+        typeof level !== 'number' ||
+        !validRecord(score, level) ||
+        level > 999 ||
+        // Older clients still send combo counts. They do not affect the best run.
+        (maxCombo !== undefined &&
+          (typeof maxCombo !== 'number' ||
+            !Number.isInteger(maxCombo) ||
+            maxCombo < 0 ||
+            maxCombo > 999))
+      )
+        throw new HttpError(400, '成绩无效')
+      return json(res, db.submitDaily(day, phone, score, level))
     }
     if (method === 'POST' && url === '/api/leaderboard/submit') {
       const { score, level } = data

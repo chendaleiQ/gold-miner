@@ -43,17 +43,24 @@ it('schedules melody and bass only after unlock and disconnects the music bus on
     linearRampToValueAtTime: vi.fn(),
     exponentialRampToValueAtTime: vi.fn(),
   }
+  let now = 1
   class Context {
-    currentTime = 1
+    get currentTime() {
+      return now
+    }
     state = 'running'
     createGain() {
       return { gain: { ...param }, connect: vi.fn(), disconnect }
     }
+    sampleRate = 44100
     createBufferSource() {
-      return { connect: vi.fn(), start: vi.fn() }
+      return { connect: (node: unknown) => node, start: vi.fn() }
+    }
+    createBiquadFilter() {
+      return { frequency: { ...param }, connect: vi.fn() }
     }
     createBuffer() {
-      return {}
+      return { getChannelData: () => new Float32Array(100) }
     }
     createOscillator() {
       return { frequency: { ...param }, connect: (gain: unknown) => gain, start, stop: vi.fn() }
@@ -77,12 +84,28 @@ it('schedules melody and bass only after unlock and disconnects the music bus on
   audio.toggle()
   expect(disconnect).toHaveBeenCalledTimes(2)
   audio.toggle()
-  audio.updateMusic(true)
+  audio.updateMusic(true, true)
   expect(start.mock.calls.length).toBeGreaterThan(2)
+  // A regular long beat is 280ms. Fever schedules its offbeat after 196ms.
+  const scheduled = start.mock.calls.length
+  now += 0.1
+  audio.updateMusic(true, true)
+  expect(start.mock.calls[scheduled][0]).toBeCloseTo(1.196)
+  now += 0.15
+  audio.updateMusic(true, true)
+  expect(start.mock.calls.length).toBeGreaterThan(scheduled + 2)
   audio.toggle('bgm')
   expect(disconnect).toHaveBeenCalledTimes(3)
   audio.toggle('sfx')
   const before = start.mock.calls.length
   audio.play('grab')
   expect(start).toHaveBeenCalledTimes(before + 1)
+  const random = vi.spyOn(Math, 'random')
+  for (const event of ['iceShatter', 'magnetPull', 'mimicTug', 'perkPick', 'feverStart'] as const) {
+    const count = start.mock.calls.length
+    audio.play(event)
+    expect(start.mock.calls.length).toBeGreaterThan(count)
+  }
+  expect(random).not.toHaveBeenCalled()
+  random.mockRestore()
 })

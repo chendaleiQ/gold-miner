@@ -2,7 +2,7 @@ import './styles/main.css'
 import { accountDialogs, accountMenu } from './accountMenu'
 import { track } from './analytics'
 import { CloudSync } from './api/cloud'
-import { AUTH_KEY, readAuth } from './api/client'
+import { ApiError, AUTH_KEY, readAuth, submitDailyScore } from './api/client'
 import { CanvasRenderer } from './render/canvasRenderer'
 import { SoundEngine } from './audio/soundEngine'
 import {
@@ -10,14 +10,25 @@ import {
   buyShopItem,
   createInitialState,
   enterShop,
+  getBeijingDayString,
+  startDailyChallenge,
+  pickPerk,
   remapWorld,
   startNewGame,
   tickGame,
   togglePause,
 } from './engine/gameState'
-import { launchHook, useDynamite } from './engine/physics'
+import { BIOMES, LEVEL_EVENTS } from './config/biomes'
+import { PERKS } from './config/perks'
+import { launchHook, tugMimic, useDynamite } from './engine/physics'
 import { viewportWorld } from './config/world'
-import type { ShopItemId, SlotId } from './types/game'
+import {
+  clearDailyResume,
+  loadDailyResume,
+  restoreDailyResume,
+  saveDailyResume,
+} from './engine/dailySave'
+import type { LevelEvent, PerkId, ShopItemId, SlotId } from './types/game'
 import {
   createSnapshotFromState,
   deleteSlot,
@@ -64,7 +75,12 @@ app.innerHTML = `
   <section id="game" data-world="${state.world.orientation}" class="title" aria-label="黄金矿工">
     <header id="hud">
       <div class="goal" aria-label="当前金额 / 目标金额"><strong id="amount"><span id="money"></span> / <span id="target"></span></strong>
-        <div class="track"><div id="progress"></div></div>
+        <div class="meters">
+          <div class="track"><div id="progress"></div></div>
+          <div id="fever" role="meter" aria-label="狂热能量" aria-valuemin="0" aria-valuemax="100">
+            <span>FEVER</span><div class="track"><div id="heat"></div></div>
+          </div>
+        </div>
       </div>
       <span id="level"></span>
       <strong id="clock">${icon('time')}<span id="seconds"></span></strong>
@@ -73,6 +89,8 @@ app.innerHTML = `
     </header>
     <div class="stage">
       <canvas aria-label="矿场，轻点出钩"></canvas>
+      <div id="mine-status"><span id="biome"></span><span id="combo" hidden></span></div>
+      <div id="tug" hidden>狂点矿场拔河！</div>
       <div id="goal-banner" role="status" hidden>🎉 已达标！继续淘金冲高分！</div>
       <div id="cover">
         <nav class="title-tools">
@@ -82,7 +100,15 @@ app.innerHTML = `
         <div class="hero">
           <h1 data-title="黄金矿工">黄金矿工</h1>
           <p class="record">${icon('trophy')}最高纪录 <b id="record"></b></p>
-          <div id="title-actions"></div>
+          <div class="play-options">
+            <div id="title-actions"></div>
+            <div class="daily-options">
+              <button class="daily-start" data-action="daily">
+                <span id="daily-label"></span><small><time id="today"></time> · 北京时间</small>
+              </button>
+              <button data-action="daily-restart" hidden>从第 1 关重开</button>
+            </div>
+          </div>
         </div>
         <footer>${guide}<p class="desktop-guide">点击矿场放钩 · 回收时右键或点击炸药</p></footer>
       </div>
@@ -113,12 +139,22 @@ let pending = ''
 let lastSave = 0
 let lastPanel = ''
 const restart = restartConfirmation((armed) => {
-  const button = overlay.querySelector('[data-action="restart"]')
+  const button = app.querySelector(
+    state.phase === 'title' ? '[data-action="daily-restart"]' : '#overlay [data-action="restart"]',
+  )
   if (!button) return
-  button.textContent = armed ? '确认重开？' : '重新开始'
+  const label = state.mode === 'daily' ? '重开今日挑战' : '重新开始'
+  button.textContent = armed ? '确认重开？' : state.phase === 'title' ? '从第 1 关重开' : label
   button.classList.toggle('confirm', armed)
 })
-const cloud = new CloudSync(state, () => {
+class GameCloud extends CloudSync {
+  // Switching to the all-time tab normally flushes classic saves first.
+  override flush() {
+    return state.mode === 'daily' ? Promise.resolve({ ok: false }) : super.flush()
+  }
+}
+
+function cloudChanged() {
   lastPanel = ''
   pending = ''
   if (menu.open) {
@@ -126,8 +162,14 @@ const cloud = new CloudSync(state, () => {
     else renderSlots()
   }
   refresh()
-})
-const accounts = accountMenu(cloud)
+}
+function afterLogin() {
+  if (isDailyResult()) void postResult(true)
+}
+let cloud = new GameCloud(state, cloudChanged)
+// Construct on the title screen because CloudSync validates classic slot ownership on creation.
+let dailySession: GameCloud | null = null
+let accounts = accountMenu(cloud, afterLogin)
 let lastHud = ''
 function showSound() {
   const button = byId('sound')
@@ -137,28 +179,157 @@ function showSound() {
 }
 showSound()
 
+const eventIcons: Record<LevelEvent, string> = {
+  none: '',
+  diamond_rush: '💎',
+  mole_frenzy: '🐹',
+  tnt_party: '💥',
+  golden_blitz: '⚡',
+  treasure_bonus: '🎁',
+  heavy_vein: '🪙',
+  chest_vault: '🗝️',
+  magnetic_storm: '🧲',
+  fever_fiesta: '🔥',
+  black_market: '🏷️',
+}
+const perkIcons: Record<PerkId, string> = {
+  laser_sight: '🎯',
+  combo_master: '🔥',
+  magnet_claw: '🧲',
+  tnt_salvage: '💥',
+  turbo_winch: '⚡',
+  wide_claw: '⚙️',
+  time_hourglass: '⏳',
+  golden_luck: '🍀',
+  heavy_lifter: '💪',
+  fever_extend: '☄️',
+  midas_touch: '✨',
+  frost_breaker: '🔨',
+  bounty_hunter: '🏹',
+  shop_vip: '👑',
+  crit_hook: '💥',
+  interest_vault: '🏦',
+  gold_mastery: '🪙',
+  clockwork_overdrive: '⏱️',
+}
+
+function mineLabel() {
+  const { biome, levelEvent } = state
+  const mine = BIOMES[biome]
+  const badge =
+    levelEvent === 'fever_fiesta' ? ' ×2.3' : levelEvent === 'black_market' ? ' · 商店半价' : ''
+  const event =
+    levelEvent === 'none' ? '' : `<b>${eventIcons[levelEvent]} ${LEVEL_EVENTS[levelEvent]}${badge}</b>`
+  return `${mine.name} ${event}<small>${mine.traitLabel}</small>`
+}
+
+function perkTags() {
+  const pills = (Object.keys(PERKS) as PerkId[])
+    .filter((id) => state.perks[id])
+    .map((id) => `<span>${PERKS[id].name} ×${state.perks[id]}</span>`)
+    .join('')
+  return pills ? `<div class="perk-tags" aria-label="已选强化">${pills}</div>` : ''
+}
+
+function isDailyResult() {
+  return state.mode === 'daily' && (state.phase === 'dailyComplete' || state.phase === 'gameOver')
+}
+
+// Replacing this object invalidates any response from a prior attempt.
+let result = { pending: false, rank: 0, error: '' }
+async function postResult(openBoard: boolean) {
+  const { dailyDay: day, earned: score, level, maxCombo } = state
+  const token = cloud.auth?.token
+  const final = isDailyResult()
+  if (state.mode !== 'daily' || !day || (!final && state.phase !== 'levelClear')) return
+  if (day !== getBeijingDayString() || result.rank) {
+    if (openBoard) void accounts.showBoard(true)
+    return
+  }
+  if (!token) {
+    if (openBoard) accounts.handle('account')
+    return
+  }
+  // A slow checkpoint request must never block or overwrite the final submission.
+  const attempt = result
+  if (final) {
+    if (attempt.pending) return
+    attempt.pending = true
+    attempt.error = ''
+    refresh()
+  }
+  try {
+    const reply = await submitDailyScore({ day, score, level, maxCombo }, token)
+    if (cloud.auth?.token !== token || result !== attempt) return
+    track('daily_submit')
+    if (!final || !isDailyResult()) return
+    attempt.rank = Number(reply.rank)
+    if (openBoard) void accounts.showBoard(true)
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) cloud.expireSession(token)
+    if (!final) return
+    attempt.error =
+      error instanceof ApiError && error.status === 401
+        ? '登录已过期，请重新登录'
+        : '提交失败，请重试'
+  } finally {
+    if (final) {
+      attempt.pending = false
+      if (result === attempt && isDailyResult()) refresh()
+    }
+  }
+}
+
 function panel() {
   const s = state
   const button = (id: string, label: string, style = 'primary') =>
     `<button class="${style}" data-action="${id}">${label}</button>`
+  if (isDailyResult()) {
+    const expired = s.dailyDay !== getBeijingDayString()
+    const message = expired
+      ? '本场已过提交时间'
+      : result.error || (result.rank ? `今日排名 · 第 ${result.rank} 名` : '')
+    const label =
+      expired || result.rank ? '查看今日榜' : !cloud.auth ? '登录上今日榜' : '提交并查看今日榜'
+    return `<div class="daily-result">
+      <time>${s.dailyDay} · 北京时间</time>
+      <h2>今日挑战结算 · 抵达第 ${s.level} 关</h2>
+      <div class="stats"><span>总分<b>$${s.earned}</b></span><span>已通关<b>${s.level - 1} 关</b></span><span>最高连击<b>${s.maxCombo}</b></span></div>
+      ${perkTags() || '<small>本次未获得强化</small>'}
+      <div role="status">${message}</div>
+      <button class="primary" data-action="daily-result" ${result.pending ? 'disabled' : ''}>${result.pending ? '正在提交…' : label}</button>
+      ${button('daily', '再战今日挑战', 'secondary')}${button('home', '返回主页', 'secondary')}
+    </div>`
+  }
   switch (s.phase) {
     case 'levelIntro':
-      return `<h2>第 ${s.level} 关 · ${s.levelName}</h2><p>本关赚取 <b>$${s.target - s.money}</b> 即可过关</p>`
+      return `<strong class="intro-mine">${mineLabel()}</strong><h2>第 ${s.level} 关 · ${s.levelName}</h2>
+      <p>${s.levelEvent === 'treasure_bonus' ? '无需达标，尽情挖宝！' : `本关赚取 <b>$${s.target - s.money}</b> 即可过关`}</p>`
     case 'paused':
-      return `<h2>已暂停</h2><p>集齐金块、石头和钻石，额外获得 $250</p>${guide}
-      <button class="account-pill" data-action="account"></button>
+      return `<h2>已暂停</h2><p>集齐金块、石头和钻石，额外获得 $250</p>${guide}${perkTags()}
+      ${s.mode === 'classic' ? '<button class="account-pill" data-action="account"></button>' : ''}
       <div class="sound-settings">
         <button data-action="bgm" aria-pressed="${audio.bgm}">背景音乐 <b>${audio.bgm ? '开' : '关'}</b></button>
         <button data-action="sfx" aria-pressed="${audio.sfx}">游戏音效 <b>${audio.sfx ? '开' : '关'}</b></button>
       </div>
-      <div class="pause-actions">${button('pause', '继续采矿')}${button('saves', '存档管理', 'secondary')}
-      ${button('restart', '重新开始', 'secondary')}${button('home', '回到首页', 'secondary')}</div>`
+      <div class="pause-actions">${button('pause', '继续采矿')}${s.mode === 'classic' ? button('saves', '存档管理', 'secondary') : ''}
+      ${button('restart', s.mode === 'daily' ? '重开今日挑战' : '重新开始', 'secondary')}${button('home', '回到首页', 'secondary')}</div>`
     case 'levelClear':
       return `<h2>第 ${s.level} 关完成！</h2>
-      <p>当前金额 <b>$${s.money}</b>　剩余 ${Math.ceil(s.timeLeft)} 秒</p>${button('shop', '前往商店')}`
+      <p>当前金额 <b>$${s.money}</b>　剩余 ${Math.ceil(s.timeLeft)} 秒</p>${button('shop', '继续')}`
+    case 'perkPick':
+      return `<header><small>过关奖励</small><h2>${s.perkChoices.length} 选 1 矿工强化</h2></header>
+        <div class="perk-list">${s.perkChoices
+          .map((id) => {
+            const current = s.perks[id] ?? 0
+            return `<button data-perk="${id}"><span aria-hidden="true">${perkIcons[id]}</span>
+            <strong>${PERKS[id].name}</strong><b>Lv.${current} → Lv.${current + 1}</b>
+            <small>${PERKS[id].description}</small></button>`
+          })
+          .join('')}</div>`
     case 'shop':
       return `<header class="shop-header"><h2>矿工商店</h2><b>余额 $${s.money}</b>
-      <p>炸药可囤积，其他道具仅下一关有效</p></header>
+      <p>${s.levelEvent === 'black_market' ? '<strong class="sale">商店半价</strong>' : ''}炸药可囤积，其他道具仅下一关有效</p>${perkTags()}</header>
       <div class="offers">${s.offers
         .map((o) => {
           const owned = o.id !== 'dynamite' && s.upgrades[o.id]
@@ -168,7 +339,7 @@ function panel() {
         })
         .join(
           '',
-        )}</div><div class="shop-footer">${button('saves', '存档管理', 'secondary')}${button('next', '进入下一关')}</div>`
+        )}</div><div class="shop-footer">${s.mode === 'classic' ? button('saves', '存档管理', 'secondary') : ''}${button('next', '进入下一关')}</div>`
     case 'gameOver':
       return `<h2>本次采矿结束</h2>
       <p>第 ${s.level} 关 · ${s.timeLeft > 0 ? '矿物已采尽' : '时间到'}，还差 $${s.target - s.money}</p>
@@ -181,11 +352,24 @@ function panel() {
 
 function refresh() {
   const s = state
-  audio.updateMusic(s.phase === 'playing' && !document.hidden && !pageHidden && !blurred)
+  audio.updateMusic(
+    s.phase === 'playing' && !document.hidden && !pageHidden && !blurred,
+    s.feverRemaining > 0,
+  )
   const banner = byId('goal-banner')
   const showBanner = (s.phase === 'playing' || s.phase === 'paused') && s.goalBannerLeft > 0
   if (banner.hidden === showBanner) banner.hidden = !showBanner
-  const key = [s.phase, audio.bgm, audio.sfx, s.phase === 'shop' ? s.money : 0].join()
+  const date = s.phase === 'title' || isDailyResult() ? getBeijingDayString() : ''
+  const key = [
+    s.phase,
+    audio.bgm,
+    audio.sfx,
+    s.phase === 'shop' ? s.money : 0,
+    date,
+    result.pending,
+    result.rank,
+    result.error,
+  ].join()
   if (lastPanel !== key) {
     restart.cancel()
     lastPanel = key
@@ -193,27 +377,48 @@ function refresh() {
     byId('record').textContent = '$' + s.highScore.score
     if (s.phase === 'title') {
       const store = loadSaveStore()
+      if (cloud.auth) dailySession ??= new GameCloud(state, cloudChanged)
+      else dailySession = null
       s.activeSlotId = store.activeSlotId
+      const resume = loadDailyResume(date)
+      byId('today').textContent = date
+      byId('daily-label').textContent = resume
+        ? `继续今日挑战 · 第 ${resume.snapshot.level} 关`
+        : '📅 每日挑战 · 同种子无尽冲榜'
+      app.querySelector<HTMLButtonElement>('.daily-start')!.dataset.action =
+        resume ? 'daily-resume' : 'daily'
+      app.querySelector<HTMLButtonElement>('[data-action="daily-restart"]')!.hidden = !resume
       byId('title-actions').innerHTML = titleActions(store, icon('play'))
     }
     const html = panel()
     overlay.hidden = !html
+    byId('hud').inert = byId('dock').inert = !!html && s.phase !== 'levelIntro'
     const scroll = overlay.querySelector('.offers')?.scrollTop ?? 0
+    const tagsScroll = overlay.querySelector('.perk-tags')?.scrollTop ?? 0
     overlay.innerHTML = html ? '<section class="panel">' + html + '</section>' : ''
     const offers = overlay.querySelector('.offers')
     if (offers) offers.scrollTop = scroll
+    const tags = overlay.querySelector('.perk-tags')
+    if (tags) tags.scrollTop = tagsScroll
     accounts.updateLabels()
     byId('pause').toggleAttribute('disabled', s.phase !== 'playing')
   }
   const second = Math.ceil(s.timeLeft)
-  const canBomb =
-    s.phase === 'playing' &&
-    s.hook.state === 'retracting' &&
-    !!s.hook.grabbedItem &&
-    s.dynamiteCount > 0
+  const grabbed = s.phase === 'playing' && s.hook.state === 'retracting' ? s.hook.grabbedItem : null
+  const canBomb = !!grabbed && s.dynamiteCount > 0
   const boosts = boostTags(s.upgrades)
   const hint = s.phase === 'playing' && s.level === 1 && !s.hasLaunched
+  const tug = grabbed?.kind === 'mimic_chest'
+  const fever = s.feverRemaining > 0
+  const heat = Math.round(fever ? (s.feverRemaining * 100) / s.feverDuration : s.feverMeter)
   const hudKey = [
+    s.mode,
+    s.biome,
+    s.levelEvent,
+    s.combo,
+    tug,
+    fever,
+    heat,
     s.phase,
     s.money,
     s.target,
@@ -232,7 +437,15 @@ function refresh() {
   byId('target').textContent = '$' + s.target
   byId('progress').style.width = Math.min(100, (100 * s.money) / (s.target || 1)) + '%'
   byId('hint').hidden = !hint
-  byId('level').textContent = `第 ${s.level} 关`
+  byId('level').textContent = s.mode === 'daily' ? `今日 · 第 ${s.level} 关` : `第 ${s.level} 关`
+  byId('biome').innerHTML = mineLabel()
+  byId('combo').hidden = s.combo < 2
+  byId('combo').textContent = `🔥 ${s.combo}连击`
+  byId('tug').hidden = !tug
+  byId('fever').classList.toggle('active', fever)
+  byId('fever').setAttribute('aria-valuenow', String(heat))
+  byId('fever').querySelector('span')!.textContent = fever ? 'FEVER!' : 'FEVER'
+  byId('heat').style.width = heat + '%'
   byId('seconds').textContent = second + '秒'
   byId('clock').classList.toggle('urgent', s.phase === 'playing' && second <= 10)
   byId('stock').textContent = '×' + s.dynamiteCount
@@ -251,6 +464,11 @@ function saved(ok: boolean) {
 
 function autoSave(immediate = true) {
   lastSave = performance.now()
+  if (state.mode === 'daily') {
+    if (state.phase === 'title' || isDailyResult() || state.dailyDay !== getBeijingDayString())
+      return true
+    return saved(saveDailyResume(state))
+  }
   const id = state.activeSlotId
   if (id && state.phase !== 'title' && readAuth()?.token !== cloud.auth?.token) return false
   const ok = saved(syncActiveSlot(state))
@@ -274,6 +492,7 @@ function renderSlots(note = '') {
 
 function newRun(slotId: SlotId | null) {
   if (!slotId) return showSlots('overwrite')
+  accounts.dismiss()
   menu.close()
   startNewGame(state)
   state.activeSlotId = slotId
@@ -285,6 +504,7 @@ function loadRun(id: SlotId) {
   if (state.phase !== 'title' && !autoSave()) return
   const slot = loadSaveStore().slots[id]
   if (!slot) return renderSlots('存档已不存在')
+  accounts.dismiss()
   Object.assign(state, restoreStateFromSnapshot(slot, state.world, state.highScore))
   track('game_continue')
   saved(setActiveSlotId(id))
@@ -320,15 +540,56 @@ function slotAction(op: string, id: SlotId) {
   }
 }
 
+function beginDaily(resume = false) {
+  const day = getBeijingDayString()
+  const record = resume ? loadDailyResume(day) : null
+  if (resume && !record) {
+    lastPanel = ''
+    return
+  }
+  accounts.dismiss()
+  if (state.phase === 'title' && dailySession) {
+    // Retire outstanding classic requests and retries, which check their instance's token.
+    dailySession.auth = cloud.auth
+    cloud.auth = null
+    cloud = dailySession
+    dailySession = null
+    accounts = accountMenu(cloud, afterLogin)
+  }
+  result = { pending: false, rank: 0, error: '' }
+  if (record) {
+    Object.assign(state, restoreDailyResume(record, state.world))
+    lastSave = performance.now()
+  } else {
+    clearDailyResume()
+    Object.assign(state, startDailyChallenge(state.world, day))
+    track('daily_start')
+    autoSave()
+  }
+}
+
 function action(id: string) {
-  if (id !== 'restart') restart.cancel()
+  if (id !== 'restart' && id !== 'daily-restart') restart.cancel()
   switch (id) {
     case 'account':
     case 'close-account':
     case 'logout':
     case 'board':
+    case 'daily-board':
     case 'close-board':
       accounts.handle(id)
+      break
+    case 'daily':
+      beginDaily()
+      break
+    case 'daily-resume':
+      beginDaily(true)
+      break
+    case 'daily-restart':
+      if (restart.confirm()) beginDaily()
+      break
+    case 'daily-result':
+      void postResult(true)
       break
     case 'start':
       newRun(findFirstEmptySlot())
@@ -353,8 +614,10 @@ function action(id: string) {
       audio.toggle(id)
       break
     case 'restart':
-      if (state.phase === 'paused' && restart.confirm())
-        newRun(state.activeSlotId ?? findFirstEmptySlot())
+      if (state.phase === 'paused' && restart.confirm()) {
+        if (state.mode === 'daily') beginDaily()
+        else newRun(state.activeSlotId ?? findFirstEmptySlot())
+      }
       break
     case 'pause':
       togglePause(state)
@@ -375,13 +638,27 @@ function action(id: string) {
         home.setAttribute('data-action', 'discard')
         return
       }
+      // Fall through to the same account handoff after an explicit discard.
+    case 'discard': {
+      const daily = state.mode === 'daily'
+      accounts.dismiss()
+      state.dailyRunId = null
+      state.mode = 'classic'
+      state.dailyDay = null
       state.phase = 'title'
+      if (daily) {
+        try {
+          if (readAuth()) void cloud.refresh()
+          else cloud.finishDailyLogin()
+        } catch {
+          saved(false)
+        }
+      }
       break
-    case 'discard':
-      state.phase = 'title'
-      break
+    }
     case 'launch':
-      launchHook(state)
+      if (!tugMimic(state)) launchHook(state)
+      else if (state.mode === 'daily') autoSave()
       break
     case 'bomb':
       if (useDynamite(state)) autoSave()
@@ -414,6 +691,7 @@ app.addEventListener('click', (e) => {
   if (button.disabled) return
   button.blur()
   if (button.dataset.op) slotAction(button.dataset.op, Number(button.dataset.slot) as SlotId)
+  if (button.dataset.perk && pickPerk(state, button.dataset.perk as PerkId)) autoSave()
   if (button.dataset.buy && buyShopItem(state, button.dataset.buy as ShopItemId)) autoSave()
   if (button.dataset.action) action(button.dataset.action)
   refresh()
@@ -447,10 +725,13 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) autoPause()
 })
 window.addEventListener('beforeunload', () => autoSave())
-window.addEventListener('online', () => void cloud.refresh())
+window.addEventListener('online', () => {
+  if (state.mode === 'classic') void cloud.refresh()
+})
 window.addEventListener('storage', (event) => {
   if ((event.key === AUTH_KEY || event.key === null) && readAuth()?.token !== cloud.auth?.token) {
     // Do not let an old tab save its in-memory run under a newly selected account.
+    accounts.dismiss()
     state.phase = 'title'
     location.reload()
   }
@@ -478,9 +759,9 @@ window.addEventListener('resize', () => {
   renderer.resize(world)
 })
 
-function feedback(event: 'grab' | 'boom') {
+function feedback(event: 'grab' | 'boom' | 'mimicTug') {
   try {
-    navigator.vibrate?.(event === 'grab' ? 12 : 32)
+    navigator.vibrate?.(event === 'boom' ? 32 : 12)
   } catch {
     // WebViews may expose vibration but disallow it.
   }
@@ -494,13 +775,24 @@ function frame(now: number) {
     const previousBest = state.highScore.score
     const checkpoint = tickGame(state, dt)
     const finished = checkpoint && (state.phase === 'gameOver' || state.phase === 'levelClear')
+    if (checkpoint && state.mode === 'daily' && (state.phase === 'levelClear' || isDailyResult())) {
+      if (isDailyResult()) {
+        if (state.dailyDay && state.dailyRunId)
+          clearDailyResume({ day: state.dailyDay, runId: state.dailyRunId })
+        track('daily_complete')
+      }
+      void postResult(false)
+    }
     if (finished) track(state.phase === 'levelClear' ? 'level_clear' : 'game_over')
-    if (finished || state.highScore.score > previousBest) cloud.submit()
-    if (checkpoint || (state.phase === 'playing' && now - lastSave >= 2000)) autoSave(!!finished)
+    if (state.mode === 'classic' && (finished || state.highScore.score > previousBest))
+      cloud.submit()
+    const grabbed = state.mode === 'daily' && state.sounds.includes('grab')
+    if (checkpoint || grabbed || (state.phase === 'playing' && now - lastSave >= 2000))
+      autoSave(!!finished)
   }
   for (const sound of state.sounds) {
     audio.play(sound)
-    if (sound === 'grab' || sound === 'boom') feedback(sound)
+    if (sound === 'grab' || sound === 'boom' || sound === 'mimicTug') feedback(sound)
   }
   state.sounds.length = 0
   refresh()

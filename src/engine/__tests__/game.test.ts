@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LEVEL_EVENTS } from '../../config/biomes'
 import { makeItem, SHOP_ITEMS } from '../../config/items'
 import { LANDSCAPE, PORTRAIT, patrolBounds, viewportWorld } from '../../config/world'
 import { calculateLevelPotentialValue, generateEndlessLevel, LEVELS } from '../../config/levels'
-import type { GameState, MineItemKind } from '../../types/game'
+import type { GameState, LevelEvent, MineItemKind } from '../../types/game'
 import {
   advanceFromShop,
   buyShopItem,
   createInitialState,
   enterShop,
+  pickPerk,
   generateShopOffers,
   loadHighScore,
   remapWorld,
@@ -158,7 +160,7 @@ describe('收入与商店', () => {
   it('集齐三种样本加奖并清空进度', () => {
     const s = grab('gold_medium')
     s.survey = 6
-    expect(deliver(s)).toBe(500)
+    expect(deliver(s)).toBe(275 + 250)
     expect(s.survey).toBe(0)
   })
   it('商店按关卡调整价格，固定提供炸药且不重复', () => {
@@ -174,6 +176,7 @@ describe('收入与商店', () => {
     expect(buyShopItem(s, 'strength')).toBe(false)
     s.phase = 'levelClear'
     enterShop(s, () => 0)
+    pickPerk(s, s.perkChoices[0], () => 0)
     expect(buyShopItem(s, 'diamond_polish')).toBe(false)
     const price = s.offers[1].price
     expect(buyShopItem(s, 'strength')).toBe(true)
@@ -190,6 +193,7 @@ describe('收入与商店', () => {
     const s = playing()
     s.phase = 'levelClear'
     enterShop(s)
+    pickPerk(s, s.perkChoices[0])
     s.offers = SHOP_ITEMS
     s.money = 3000
     for (const item of s.offers) buyShopItem(s, item.id)
@@ -200,6 +204,7 @@ describe('收入与商店', () => {
     expect(Object.values(s.upgrades).every(Boolean)).toBe(true)
     s.phase = 'levelClear'
     enterShop(s)
+    pickPerk(s, s.perkChoices[0])
     expect(Object.values(s.upgrades).some(Boolean)).toBe(false)
     advanceFromShop(s)
     expect(s.dynamiteCount).toBe(2)
@@ -300,7 +305,7 @@ describe('关卡、计时与存档', () => {
     expect(s).toEqual(snapshot)
     togglePause(s)
     tickGame(s, 0.1)
-    expect(s.timeLeft).toBeCloseTo(59.9)
+    expect(s.timeLeft).toBeCloseTo(snapshot.timeLeft - 0.1)
     expect(s.hook.length).toBeGreaterThan(REST)
   })
   it('达标后可继续出钩，超额收入在倒计时结束后带入商店和下一关', () => {
@@ -311,7 +316,7 @@ describe('关卡、计时与存档', () => {
       makeItem('diamond', 480, 420),
       makeItem('rock_small', 200, 400),
     ]
-    for (const money of [90, 810]) {
+    for (const money of [99, 891]) {
       expect(launchHook(s)).toBe(true)
       tickGame(s, 1)
       tickGame(s, 2)
@@ -322,14 +327,15 @@ describe('关卡、计时与存档', () => {
     tickGame(s, s.timeLeft)
     expect(s.timeLeft).toBe(0)
     expect(s.phase).toBe('levelClear')
-    expect(s.money).toBe(810)
+    expect(s.money).toBe(891)
     enterShop(s)
+    pickPerk(s, s.perkChoices[0])
     expect(s.phase).toBe('shop')
-    expect(s.money).toBe(810)
+    expect(s.money).toBe(891)
     advanceFromShop(s)
     expect(s.level).toBe(2)
-    expect(s.money).toBe(810)
-    expect(s.earned).toBe(810)
+    expect(s.money).toBe(891)
+    expect(s.earned).toBe(891)
   })
   it('最后一件矿物收回入账后达标，提前过关', () => {
     const s = grab('diamond')
@@ -416,41 +422,53 @@ function bestShot(state: GameState) {
   return best
 }
 
+// Exercise every allowed event using the public level generator, both orientations.
+const maps: [number, LevelEvent][] = []
+for (let level = 1; level <= 15; level++) {
+  const events: LevelEvent[] =
+    level === 1
+      ? ['none']
+      : level % 5 === 0
+        ? ['treasure_bonus']
+        : (Object.keys(LEVEL_EVENTS) as LevelEvent[]).filter((id) => id !== 'treasure_bonus')
+  for (const event of events) maps.push([level, event])
+}
+
 describe.each([LANDSCAPE, PORTRAIT])('$orientation 矿场', (world) => {
-  it.each(Array.from({ length: 15 }, (_, i) => i + 1))(
-    '第 %i 关矿物不越界、不相撞且可限时过关',
-    (level) => {
-      let s = createInitialState(world)
+  it.each(maps)('第 %i 关 %s 矿物不越界、不相撞且可限时过关', (level, event) => {
+    let s = createInitialState(world)
+    for (let seed = 0; seed < 256; seed++) {
+      s.seed = seed
       startLevel(s, level)
-      expect(s.hook.origin).toEqual({ x: world.width / 2, y: world.surface })
-      expect(calculateLevelPotentialValue(s.items)).toBeGreaterThan(s.target * 1.45)
-      for (const [index, item] of s.items.entries()) {
-        expect(item.y - item.radius).toBeGreaterThan(world.surface)
-        expect(item.y + item.radius).toBeLessThan(world.height)
-        expect(item.x - item.radius).toBeGreaterThan(0)
-        expect(item.x + item.radius).toBeLessThan(world.width)
-        for (const other of s.items.slice(index + 1)) {
-          const dx =
-            Math.abs(item.x - other.x) -
-            (item.vx ? world.patrol : 0) -
-            (other.vx ? world.patrol : 0)
-          expect(Math.hypot(Math.max(0, dx), item.y - other.y)).toBeGreaterThan(
-            item.radius + other.radius,
-          )
-        }
+      if (s.levelEvent === event) break
+    }
+    expect(s.levelEvent).toBe(event)
+    expect(s.hook.origin).toEqual({ x: world.width / 2, y: world.surface })
+    expect(calculateLevelPotentialValue(s.items)).toBeGreaterThan(s.target * 1.45)
+    for (const [index, item] of s.items.entries()) {
+      expect(item.y - item.radius).toBeGreaterThan(world.surface)
+      expect(item.y + item.radius).toBeLessThan(world.height)
+      expect(item.x - item.radius).toBeGreaterThan(0)
+      expect(item.x + item.radius).toBeLessThan(world.width)
+      for (const other of s.items.slice(index + 1)) {
+        const dx =
+          Math.abs(item.x - other.x) - (item.vx ? world.patrol : 0) - (other.vx ? world.patrol : 0)
+        expect(Math.hypot(Math.max(0, dx), item.y - other.y)).toBeGreaterThan(
+          item.radius + other.radius,
+        )
       }
-      tickGame(s, 2)
-      for (let i = 0; i < s.items.length && s.phase === 'playing' && s.money < s.target; i++) {
-        const next = bestShot(s)
-        if (next === s) break
-        s = next
-      }
-      expect(s.money).toBeGreaterThanOrEqual(s.target)
-      expect(s.timeLeft).toBeGreaterThan(0)
-      tickGame(s, s.timeLeft)
-      expect(s.phase).toBe('levelClear')
-    },
-  )
+    }
+    tickGame(s, 2)
+    for (let i = 0; i < s.items.length && s.phase === 'playing' && s.money < s.target; i++) {
+      const next = bestShot(s)
+      if (next === s) break
+      s = next
+    }
+    expect(s.money).toBeGreaterThanOrEqual(s.target)
+    expect(s.timeLeft).toBeGreaterThan(0)
+    tickGame(s, s.timeLeft)
+    expect(s.phase).toBe('levelClear')
+  })
 
   it('切换方向保留进度、在途抓钩和地鼠巡逻范围', () => {
     const s = createInitialState(world)
@@ -508,7 +526,7 @@ it('旋转时保留钩上物品引用并只结算一次', () => {
   expect(s.hook.grabbedItem).toBe(item)
   expect(item).toMatchObject(tip(s.hook))
   tickGame(s, 6)
-  expect(s.money).toBe(550)
+  expect(s.money).toBe(605)
   expect(s.collected).toBe(1)
   expect(s.hook.grabbedItem).toBeNull()
 })

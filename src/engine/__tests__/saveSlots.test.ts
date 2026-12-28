@@ -6,6 +6,7 @@ import {
   buyShopItem,
   createInitialState,
   enterShop,
+  pickPerk,
   startNewGame,
   tickGame,
   togglePause,
@@ -104,7 +105,7 @@ describe('存档快照', () => {
     expect(restored.phase).toBe('playing')
     expect(tickGame(restored, 2)).toBe(true)
     tickGame(restored, 0.1)
-    expect(restored.money).toBe(800)
+    expect(restored.money).toBe(605 + 250)
     expect(restored.collected).toBe(1)
     expect(snap.score).toBe(0)
     expect(snap.items[0].x).toBe(s.items[0].x)
@@ -139,6 +140,7 @@ describe('存档快照', () => {
     const clear = restoreStateFromSnapshot(createSnapshotFromState(s, 1))
     expect(clear.phase).toBe('levelClear')
     enterShop(clear, () => 0.42)
+    pickPerk(clear, clear.perkChoices[0], () => 0.42)
     const buff = clear.offers[1].id
     buyShopItem(clear, buff)
     buyShopItem(clear, 'dynamite')
@@ -294,6 +296,7 @@ describe('存档白名单与边界', () => {
     s.money = 2000
     tickGame(s, s.timeLeft)
     enterShop(s, () => 0.42)
+    pickPerk(s, s.perkChoices[0], () => 0.42)
     const clean = createSnapshotFromState(s, 1)
     const dirty = structuredClone(clean)
     dirty.levelName = '13800138000'
@@ -318,8 +321,8 @@ describe('存档白名单与边界', () => {
   it('余额、累计收入和关卡只接受范围内的整数', () => {
     const storage = memoryStorage()
     const snap = createSnapshotFromState(playing(), 1)
-    for (const key of ['score', 'earned', 'level']) {
-      const [min, max] = key === 'level' ? [1, 9999] : [0, 10_000_000]
+    for (const key of ['score', 'earned', 'levelStartScore', 'targetScore', 'level']) {
+      const [min, max] = key === 'level' ? [1, 9999] : [key === 'targetScore' ? 1 : 0, 1_000_000_000]
       for (const n of [min, max]) expect(saveToSlot({ ...snap, [key]: n }, storage)).toBe(true)
       for (const n of [min - 1, 1.5, max + 1])
         expect(saveToSlot({ ...snap, [key]: n }, storage)).toBe(false)

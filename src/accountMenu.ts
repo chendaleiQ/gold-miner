@@ -1,5 +1,5 @@
 import { track } from './analytics'
-import { ApiError, fetchLeaderboard } from './api/client'
+import { ApiError, fetchDailyLeaderboard, fetchLeaderboard } from './api/client'
 import type { CloudSync } from './api/cloud'
 
 export const accountDialogs = `
@@ -20,12 +20,27 @@ export const accountDialogs = `
     </form>
   </dialog>
   <dialog id="leaderboard" aria-labelledby="board-title">
-    <header><h2 id="board-title">全服高分榜</h2><button data-action="close-board">关闭</button></header>
+    <header><div><h2 id="board-title">排行榜</h2><small id="board-day"></small></div>
+      <button data-action="close-board">关闭</button>
+      <nav aria-label="选择排行榜">
+        <button data-action="board">🏆 全服总榜</button>
+        <button data-action="daily-board">📅 今日挑战榜</button>
+      </nav>
+    </header>
     <div id="ranks" aria-live="polite"></div>
     <div id="my-rank" class="save-footer"></div>
   </dialog>`
 
-export function accountMenu(cloud: CloudSync) {
+// Cached profiles can predate server-side nickname masking.
+function displayName(value: string) {
+  return value.normalize('NFKC').replace(/(\d{3})\d{4,}(\d{4})/g, '$1****$2')
+}
+
+// All menu instances share the same dialogs, including after a cloud session swap.
+let boardRequest = 0
+let accountRequest = 0
+
+export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
   const byId = (id: string) => document.getElementById(id)!
   const account = byId('account') as HTMLDialogElement
   const board = byId('leaderboard') as HTMLDialogElement
@@ -35,7 +50,9 @@ export function accountMenu(cloud: CloudSync) {
   const submit = form.querySelector<HTMLButtonElement>('[type="submit"]')!
   const logout = form.querySelector<HTMLButtonElement>('[data-action="logout"]')!
   const error = byId('account-error')
-  let boardRequest = 0
+  boardRequest++
+  accountRequest++
+  let dailyBoard = false
 
   function updateLabels() {
     const auth = cloud.auth
@@ -45,12 +62,27 @@ export function accountMenu(cloud: CloudSync) {
         continue
       }
       const name = document.createElement('span')
-      name.textContent = auth.nickname
-      el.replaceChildren('👤 ', name, cloud.offline ? ' · 待同步' : ' · 云同步')
+      name.textContent = displayName(auth.nickname)
+      const status = document.createElement('small')
+      status.className = cloud.offline ? 'offline' : 'sync-status'
+      status.textContent = cloud.offline ? '待同步' : '云同步'
+      el.replaceChildren('👤 ', name, status)
     }
   }
 
+  function closeAccount() {
+    accountRequest++
+    if (account.open) account.close()
+  }
+
+  function closeBoard() {
+    boardRequest++
+    if (board.open) board.close()
+  }
+
   function showAccount() {
+    accountRequest++
+    submit.disabled = logout.disabled = false
     const auth = cloud.auth
     form.reset()
     error.textContent = cloud.offline ? '还有进度待同步，同步成功后才能退出。' : ''
@@ -58,8 +90,8 @@ export function accountMenu(cloud: CloudSync) {
     byId('phone-field').hidden = phone.disabled = !!auth
     byId('optional').hidden = !!auth
     byId('phone-info').hidden = logout.hidden = !auth
-    byId('phone-info').textContent = auth?.maskedPhone ?? ''
-    nickname.value = auth?.nickname ?? ''
+    byId('phone-info').textContent = displayName(auth?.maskedPhone ?? '')
+    nickname.value = displayName(auth?.nickname ?? '')
     submit.textContent = auth ? '保存昵称' : '登录并同步'
     account.showModal()
   }
@@ -77,22 +109,41 @@ export function accountMenu(cloud: CloudSync) {
       return nickname.focus()
     }
     submit.disabled = logout.disabled = true
+    const request = ++accountRequest
+    const isCurrent = () => request === accountRequest && account.open
     error.textContent = '正在保存…'
     try {
+      const loggingIn = !cloud.auth
       if (cloud.auth) await cloud.rename(name)
-      else await cloud.login(phone.value, name)
-      account.close()
-      if (board.open) void showBoard()
+      else await cloud.login(phone.value, name, isCurrent)
+      if (!isCurrent() || (loggingIn && !cloud.auth)) return
+      closeAccount()
+      if (loggingIn) onLogin?.()
+      if (board.open) void showBoard(dailyBoard)
     } catch (e) {
+      if (!isCurrent()) return
       if (!cloud.auth && phone.disabled) showAccount()
       error.textContent = e instanceof ApiError ? e.message : '连接失败，请检查网络后重试'
     } finally {
-      submit.disabled = logout.disabled = false
+      if (isCurrent()) submit.disabled = logout.disabled = false
     }
   }
-  account.onclose = () => form.reset()
+  account.onclose = () => {
+    if (account.open) return
+    accountRequest++
+    form.reset()
+  }
+  board.onclose = () => {
+    if (!board.open) boardRequest++
+  }
 
-  async function showBoard() {
+  async function showBoard(daily = false) {
+    dailyBoard = daily
+    byId('board-title').innerHTML = daily ? '<small>今日挑战榜 · 同种子无尽冲榜</small>' : '排行榜'
+    const date = byId('board-day')
+    date.textContent = ''
+    for (const tab of board.querySelectorAll<HTMLButtonElement>('nav button'))
+      tab.setAttribute('aria-pressed', String((tab.dataset.action === 'daily-board') === daily))
     const request = ++boardRequest
     const ranks = byId('ranks')
     const footer = byId('my-rank')
@@ -106,9 +157,13 @@ export function accountMenu(cloud: CloudSync) {
     }
     ranks.scrollTop = 0
     try {
-      await cloud.flush()
-      const data = await fetchLeaderboard(cloud.auth?.token)
+      if (!daily) await cloud.flush()
       if (request !== boardRequest || !board.open) return
+      const data = daily
+        ? await fetchDailyLeaderboard(undefined, cloud.auth?.token)
+        : await fetchLeaderboard(cloud.auth?.token)
+      if (request !== boardRequest || !board.open) return
+      if ('day' in data) date.textContent = data.day + ' · 北京时间'
       ranks.textContent = data.entries.length ? '' : '还没有成绩，来挖第一块金子吧！'
       for (const entry of data.entries) {
         const row = document.createElement('div')
@@ -116,14 +171,19 @@ export function accountMenu(cloud: CloudSync) {
         const medal = ['🥇', '🥈', '🥉'][entry.rank - 1]
         const fields = [
           medal ?? entry.rank,
-          entry.nickname,
-          '第 ' + entry.bestLevel + ' 关',
+          displayName(entry.nickname),
+          daily ? `抵达第 ${entry.bestLevel} 关` : `第 ${entry.bestLevel} 关`,
           '$' + entry.bestScore,
         ]
         for (const text of fields) {
           const span = document.createElement('span')
           span.textContent = String(text)
           row.append(span)
+        }
+        if (daily) {
+          const label = document.createElement('small')
+          label.textContent = '最高分'
+          row.lastElementChild!.prepend(label, document.createElement('br'))
         }
         if (entry.isMe) {
           const badge = document.createElement('strong')
@@ -134,44 +194,67 @@ export function accountMenu(cloud: CloudSync) {
         ranks.append(row)
       }
       const me = data.myEntry
-      if (cloud.auth)
-        footer.textContent = me ? `我 · 第 ${me.rank} 名　最高 $${me.bestScore}` : '我 · 暂未上榜'
+      if (cloud.auth) {
+        if (daily && me) {
+          footer.replaceChildren(
+            `我 · 第 ${me.rank} 名`,
+            document.createElement('br'),
+            `最高分 $${me.bestScore} · 抵达第 ${me.bestLevel} 关`,
+          )
+        } else {
+          footer.textContent = me
+            ? `我 · 第 ${me.rank} 名　最高 $${me.bestScore} · 第 ${me.bestLevel} 关`
+            : '我 · 暂未上榜'
+        }
+      }
     } catch {
       if (request !== boardRequest || !board.open) return
-      ranks.innerHTML = '<p>暂时无法加载排行榜</p><button data-action="board">重试</button>'
+      ranks.innerHTML = `<p>暂时无法加载排行榜</p><button data-action="${daily ? 'daily-board' : 'board'}">重试</button>`
       if (cloud.auth) footer.textContent = '我的排名暂不可用'
     }
   }
 
   return {
+    dismiss() {
+      closeAccount()
+      closeBoard()
+    },
     updateLabels,
+    showBoard,
     handle(action: string) {
       switch (action) {
         case 'account':
           showAccount()
           break
         case 'close-account':
-          account.close()
+          closeAccount()
           break
-        case 'logout':
+        case 'logout': {
+          const request = ++accountRequest
+          const isCurrent = () => request === accountRequest && account.open
           error.textContent = '正在同步进度…'
           submit.disabled = logout.disabled = true
           void cloud
             .logout()
-            .then(() => account.close())
+            .then(() => {
+              if (isCurrent()) closeAccount()
+            })
             .catch((e) => {
+              if (!isCurrent()) return
               if (!cloud.auth) showAccount()
               error.textContent = e.message
             })
             .finally(() => {
-              submit.disabled = logout.disabled = false
+              if (isCurrent()) submit.disabled = logout.disabled = false
             })
           break
+        }
         case 'board':
-          void showBoard()
+        case 'daily-board':
+          void showBoard(action === 'daily-board')
           break
         case 'close-board':
-          board.close()
+          closeBoard()
           break
       }
     },

@@ -1,7 +1,8 @@
+import { biomeForLevel } from '../config/biomes'
 import { LANDSCAPE, PORTRAIT, patrolBounds } from '../config/world'
 import type { GameState, HighScoreRecord, SlotId } from '../types/game'
 import { levelName } from '../config/levels'
-import { parseSnapshot, type SaveSlotSnapshot } from './snapshot'
+import { parseSnapshot, type DailySnapshot, type SaveSlotSnapshot } from './snapshot'
 export type { SaveSlotSnapshot } from './snapshot'
 import { createInitialState, remapWorld } from './gameState'
 
@@ -26,11 +27,34 @@ export function createSnapshotFromState(
   slotId: SlotId,
   savedAt = Date.now(),
 ): SaveSlotSnapshot {
-  if (s.phase === 'title' || s.phase === 'gameOver') throw new Error('No live run to save')
+  if (s.mode !== 'classic') throw new Error('No classic run to save')
+  return { ...snapshotProgress(s, savedAt), slotId, mode: 'classic' }
+}
+
+export function createDailySnapshot(s: GameState): DailySnapshot {
+  if (s.mode !== 'daily') throw new Error('No daily run to save')
+  return { ...snapshotProgress(s, Date.now()), slotId: null, mode: 'daily' }
+}
+
+function snapshotProgress(
+  s: GameState,
+  savedAt: number,
+): Omit<SaveSlotSnapshot, 'mode' | 'slotId'> {
+  if (s.phase === 'dailyComplete' || s.phase === 'title' || s.phase === 'gameOver')
+    throw new Error('No live run to save')
   const { grabbedItem, origin, ...hook } = s.hook
   return {
     version: 1,
-    slotId,
+    biome: s.biome,
+    levelEvent: s.levelEvent,
+    perks: { ...s.perks },
+    perkChoices: [...s.perkChoices],
+    combo: s.combo,
+    maxCombo: s.maxCombo,
+    feverMeter: s.feverMeter,
+    feverRemaining: s.feverRemaining,
+    feverDuration: Math.max(s.feverRemaining, s.feverDuration),
+    hitStop: s.hitStop,
     savedAt,
     worldProfile: s.world.orientation,
     phase: s.phase,
@@ -71,19 +95,36 @@ function profile(name: SaveSlotSnapshot['worldProfile']) {
 }
 
 export function restoreStateFromSnapshot(
-  snap: SaveSlotSnapshot,
+  snap: SaveSlotSnapshot | DailySnapshot,
   targetWorld = profile(snap.worldProfile),
   highScore?: HighScoreRecord,
 ): GameState {
   const initial = createInitialState(profile(snap.worldProfile))
   // Facing, patrol limits and swing speed are derived from vx, homeX and the live world.
   const items = snap.items.map(({ id, facing, patrolMinX, patrolMaxX, ...item }) => item)
+  for (const item of items) {
+    if (item.kind === 'frozen_chest') item.iceIntact ??= item.active
+  }
   const { grabbedItemId, angularVelocity, origin, ...hook } = snap.hook
   const s: GameState = {
     ...initial,
     highScore: highScore ?? initial.highScore,
     activeSlotId: snap.slotId,
-    phase: snap.phase === 'levelClear' || snap.phase === 'shop' ? snap.phase : 'paused',
+    mode: snap.mode ?? 'classic',
+    phase:
+      snap.phase === 'levelClear' || snap.phase === 'shop' || snap.phase === 'perkPick'
+        ? snap.phase
+        : 'paused',
+    biome: snap.biome ?? biomeForLevel(snap.level),
+    levelEvent: snap.levelEvent ?? 'none',
+    perks: { ...snap.perks },
+    perkChoices: [...(snap.perkChoices ?? [])],
+    combo: snap.combo ?? 0,
+    maxCombo: snap.maxCombo ?? snap.combo ?? 0,
+    feverMeter: snap.feverMeter ?? 0,
+    feverRemaining: snap.feverRemaining ?? 0,
+    feverDuration: snap.feverDuration ?? (snap.feverRemaining ? 8 : 0),
+    hitStop: snap.hitStop ?? 0,
     resumePhase: snap.resumePhase,
     level: snap.level,
     levelName: snap.levelName,
@@ -225,7 +266,7 @@ export function getMostRecentSlot(store = loadSaveStore()) {
 
 export function syncActiveSlot(s: GameState, storage?: Storage) {
   const id = s.activeSlotId
-  if (!id || s.phase === 'title') return true
+  if (!id || s.mode !== 'classic' || s.phase === 'title' || s.phase === 'dailyComplete') return true
   if (s.phase === 'gameOver') {
     const cleared = clearSlot(id, storage)
     if (cleared) s.activeSlotId = null

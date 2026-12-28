@@ -3,13 +3,41 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
-import { parseSnapshot, validRecord } from '../src/engine/snapshot.ts'
+import { LEADERBOARD_MAX_SCORE, parseSnapshot, validRecord } from '../src/engine/snapshot.ts'
 
 const SESSION_TTL = 30 * 24 * 60 * 60 * 1000
 
 /** @param {string} phone */
 export function maskPhone(phone) {
-  return phone.slice(0, 3) + '****' + phone.slice(-4)
+  // Preserve length so a long run of digits cannot bypass the nickname limit.
+  return phone.slice(0, 3) + '*'.repeat(Math.max(4, phone.length - 7)) + phone.slice(-4)
+}
+
+/** @param {string} value */
+export function sanitizeName(value) {
+  return value
+    .normalize('NFKC')
+    .replace(/[\p{Cc}\p{Cf}<>]/gu, '')
+    .trim()
+    .replace(/\d{11,}/g, maskPhone)
+}
+
+// Legacy rows can predate nickname validation. Mask both the top list and personal rank.
+/** @typedef {Record<string, import('node:sqlite').SQLOutputValue>} RankRow */
+/** @param {RankRow | undefined} row @param {number} [rank] */
+function publicRank(row, rank) {
+  if (!row) return null
+  return {
+    rank: rank ?? Number(row.rank),
+    nickname: sanitizeName(String(row.nickname)),
+    bestScore: row.bestScore,
+    bestLevel: row.bestLevel,
+  }
+}
+
+/** @param {RankRow} row @param {number} index */
+function publicEntry(row, index) {
+  return { ...publicRank(row, index + 1), updatedAt: row.updatedAt, isMe: Boolean(row.isMe) }
 }
 
 /** @param {string} [dbPath] */
@@ -36,6 +64,16 @@ export function openDatabase(
       slot_id INTEGER NOT NULL CHECK(slot_id IN (1, 2, 3)),
       payload_json TEXT NOT NULL, saved_at INTEGER NOT NULL, PRIMARY KEY(phone, slot_id)
     );
+    CREATE TABLE IF NOT EXISTS daily_scores (
+      day TEXT NOT NULL,
+      phone TEXT NOT NULL REFERENCES users(phone) ON DELETE CASCADE,
+      best_score INTEGER NOT NULL,
+      best_level INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (day, phone)
+    );
+    CREATE INDEX IF NOT EXISTS idx_daily_scores_best_run
+      ON daily_scores (day, best_score DESC, best_level DESC, updated_at ASC);
     CREATE INDEX IF NOT EXISTS record_time ON users(updated_at) WHERE best_score>0;
     CREATE INDEX IF NOT EXISTS rankings ON users(best_score DESC, best_level DESC, updated_at ASC);
   `)
@@ -103,7 +141,7 @@ export function openDatabase(
     if (!row) throw new Error('Missing user')
     return {
       maskedPhone: maskPhone(phone),
-      nickname: String(row.nickname),
+      nickname: sanitizeName(String(row.nickname)),
       bestScore: Number(row.best_score),
       bestLevel: Number(row.best_level),
     }
@@ -181,8 +219,22 @@ export function openDatabase(
       FROM users u WHERE u.phone=? AND u.best_score>0`,
       )
       .get(phone)
-    return row ?? null
+    return publicRank(row)
   }
+
+  // Rank the whole day before filtering by phone, including players below the top 50.
+  const dailyOrder = 'd.best_score DESC, d.best_level DESC, d.updated_at ASC, d.rowid ASC'
+  const dailyMine = db.prepare(`
+    SELECT rank, nickname, ranked.best_score AS bestScore, ranked.best_level AS bestLevel
+    FROM (SELECT *, ROW_NUMBER() OVER (ORDER BY ${dailyOrder}) AS rank
+          FROM daily_scores d WHERE day=?) AS ranked
+    JOIN users USING(phone) WHERE phone=?`)
+  const dailyTop = db.prepare(`
+    SELECT nickname, d.best_score AS bestScore, d.best_level AS bestLevel,
+      d.updated_at AS updatedAt, d.phone IS ? AS isMe
+    FROM daily_scores d JOIN users USING(phone) WHERE d.day=?
+    ORDER BY ${dailyOrder}
+    LIMIT 50`)
 
   return {
     close: () => db.close(),
@@ -249,7 +301,8 @@ export function openDatabase(
         if (revision === null) return null
         if (activate)
           db.prepare('UPDATE users SET active_slot_id=? WHERE phone=?').run(slotId, phone)
-        return { ok: true, slotId, savedAt, revision, ...improve(phone, score, level) }
+        const best = improve(phone, Math.min(score, LEADERBOARD_MAX_SCORE), level)
+        return { ok: true, slotId, savedAt, revision, ...best }
       })
     },
     /** @param {string} phone @param {number} slotId @param {number} [expected] */
@@ -269,6 +322,34 @@ export function openDatabase(
       const best = improve(phone, score, level)
       return { ok: true, ...best, rank: myEntry(phone)?.rank ?? null }
     },
+    /** @param {string} day @param {string | null} phone */
+    dailyLeaderboard(day, phone) {
+      const entries = dailyTop.all(phone, day).map(publicEntry)
+      const myEntry = phone ? publicRank(dailyMine.get(day, phone)) : null
+      const totalPlayers = db
+        .prepare('SELECT COUNT(*) AS total FROM daily_scores WHERE day=?')
+        .get(day)?.total
+      return { day, entries, myEntry, totalPlayers }
+    },
+    /** @param {string} day @param {string} phone @param {number} score
+     * @param {number} level */
+    submitDaily(day, phone, score, level) {
+      return transaction(() => {
+        // Serialize same-millisecond improvements without moving an unchanged record.
+        db.prepare(
+          `INSERT INTO daily_scores(day,phone,best_score,best_level,updated_at)
+          VALUES(?,?,?,?,MAX(?,(SELECT COALESCE(MAX(updated_at),0)+1 FROM daily_scores WHERE day=?)))
+          ON CONFLICT(day,phone) DO UPDATE SET
+            best_score=excluded.best_score, best_level=excluded.best_level,
+            updated_at=excluded.updated_at
+          WHERE (excluded.best_score,excluded.best_level) > (best_score,best_level)`,
+        ).run(day, phone, score, level, Date.now(), day)
+        const mine = dailyMine.get(day, phone)
+        if (!mine) throw new Error('Missing daily score')
+        const { bestScore, bestLevel, rank } = mine
+        return { ok: true, day, bestScore, bestLevel, rank }
+      })
+    },
     /** @param {string | null} phone */
     leaderboard(phone) {
       const entries = db
@@ -278,7 +359,7 @@ export function openDatabase(
         ORDER BY best_score DESC, best_level DESC, updated_at ASC, rowid ASC LIMIT 50`,
         )
         .all(phone)
-        .map((row, i) => ({ ...row, rank: i + 1, isMe: Boolean(row.isMe) }))
+        .map(publicEntry)
       const totalPlayers = db
         .prepare('SELECT COUNT(*) AS total FROM users WHERE best_score>0')
         .get()?.total

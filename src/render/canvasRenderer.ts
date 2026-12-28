@@ -1,9 +1,10 @@
-import type { GameState, WorldProfile } from '../types/game'
+import { BIOMES } from '../config/biomes'
+import type { BiomeId, GameState, WorldProfile } from '../types/game'
 import { tip } from '../engine/physics'
 import { beam, cart, drawItem, miner, oval, path, rect, star, type Ctx } from './art'
 
 const dark = '#382131'
-function landscape(c: Ctx, title: boolean, world: WorldProfile) {
+function landscape(c: Ctx, title: boolean, world: WorldProfile, biome: BiomeId) {
   const { width, height, surface } = world
   const portrait = world.orientation === 'portrait'
   const floor = title ? (portrait ? 588 : 486) : surface
@@ -127,9 +128,8 @@ function landscape(c: Ctx, title: boolean, world: WorldProfile) {
     c.restore()
   }
   const soil = c.createLinearGradient(0, floor, 0, height)
-  soil.addColorStop(0, '#9b4731')
-  soil.addColorStop(0.5, '#65303a')
-  soil.addColorStop(1, '#321d32')
+  const palette = BIOMES[biome]
+  palette.soil.forEach((color, i) => soil.addColorStop(i / 2, color))
   c.fillStyle = soil
   c.fillRect(0, floor, width, height - floor)
   for (let i = 0; i < (height - floor) / 83; i++) {
@@ -179,11 +179,90 @@ function landscape(c: Ctx, title: boolean, world: WorldProfile) {
       '#c56832',
     )
   }
-  rect(c, 0, floor - 3, width, 7, 0, '#ffb94f')
+  rect(c, 0, floor - 3, width, 7, 0, palette.accent)
+  for (let x = 9; x < width; x += 28 + rand() * 34) {
+    const h = 20 + rand() * 38
+    if (biome === 'crystal_cavern') {
+      path(
+        c,
+        [x - 13, height, x - 7, height - h * 0.7, x + 8, height - h, x + 12, height],
+        '#885dba80',
+      )
+      path(c, [x, height, x + 8, height - h, x + 12, height], '#f0caff77')
+    } else if (biome === 'frost_tomb') {
+      path(c, [x - 12, floor + 4, x + 10, floor + 4, x, floor + h], '#83e9ffb0')
+      path(c, [x - 12, floor + 4, x - 5, floor + 4, x, floor + h], '#deffffbd')
+    } else if (biome === 'lava_core') {
+      const fissure = [
+        x,
+        height,
+        x - 11,
+        height - h * 0.4,
+        x + 6,
+        height - h * 0.7,
+        x + 3,
+        height - h,
+      ]
+      path(c, fissure, '', '#e9372066', 9)
+      path(c, fissure, '', '#ff9a4fbd', 2)
+    }
+  }
   if (title) {
     rect(c, 0, floor + 10, width, height - floor, 0, '#23172a88')
     beam(c, -8, floor - 15, width + 16, 14)
   }
+}
+
+function hookEffects(c: Ctx, s: GameState, t: number) {
+  const h = s.hook
+  const p = tip(h)
+  c.save()
+  if (s.perks.laser_sight && h.state === 'swinging') {
+    const reach = Math.hypot(s.world.width, s.world.height)
+    c.setLineDash([1, 13])
+    c.lineDashOffset = -t * 20
+    path(
+      c,
+      [p.x, p.y, p.x + reach * Math.cos(h.angle), p.y + reach * Math.sin(h.angle)],
+      '',
+      '#ffe688dd',
+      3.2,
+    )
+    c.setLineDash([])
+  }
+  for (const arc of s.magnetArcs) {
+    c.globalAlpha = Math.min(1, arc.life * 6)
+    const line = [arc.x, arc.y]
+    for (let i = 1; i < 6; i++) {
+      line.push(
+        arc.x + ((p.x - arc.x) * i) / 6 + 5 * Math.cos(t * 55 + i * 3),
+        arc.y + ((p.y - arc.y) * i) / 6 + 6 * Math.sin(t * 40 + i * 3),
+      )
+    }
+    line.push(p.x, p.y)
+    path(c, line, '', '#378aff', 5)
+    path(c, line, '', '#bbffff', 2)
+  }
+  c.globalAlpha = 1
+  if (s.feverRemaining > 0) {
+    const r = 47 + 6 * Math.sin(t * 10)
+    const halo = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, r)
+    halo.addColorStop(0, '#fff894df')
+    halo.addColorStop(1, '#ffc52c00')
+    c.fillStyle = halo
+    c.fillRect(p.x - r, p.y - r, 2 * r, 2 * r)
+    for (let i = 0; i < 9; i++) {
+      const a = t * 3 + i * 2.4
+      star(
+        c,
+        p.x + 0.8 * r * Math.cos(a),
+        p.y + 0.8 * r * Math.sin(a),
+        4 + 2 * Math.sin(a * 5),
+        '#fff192',
+      )
+    }
+  }
+  c.restore()
 }
 
 function winch(c: Ctx, s: GameState, t: number) {
@@ -219,11 +298,21 @@ function winch(c: Ctx, s: GameState, t: number) {
     c.restore()
   }
   c.restore()
+  hookEffects(c, s, t)
   const rope = [origin.x, origin.y - 8, origin.x, origin.y, p.x, p.y]
   path(c, rope, '', dark, 5)
   path(c, rope, '', '#edb66c', 2.4)
   if (item) drawItem(c, item.kind, p.x, p.y, item.radius, t, item)
   c.save()
+  if (item?.kind === 'mimic_chest') {
+    const x = Math.max(64, Math.min(s.world.width - 64, p.x))
+    const y = p.y - 38 + Math.sin(t * 10) * 3
+    rect(c, x - 56, y - 23, 112, 29, 10, '#421832ed', '#ffcb56')
+    c.textAlign = 'center'
+    c.font = 'bold 17px system-ui'
+    c.fillStyle = '#ffed95'
+    c.fillText('连点拔河 ↑', x, y - 2)
+  }
   c.translate(p.x, p.y)
   c.rotate(h.angle - Math.PI / 2)
   const r = item?.radius ?? 12
@@ -245,7 +334,7 @@ function winch(c: Ctx, s: GameState, t: number) {
 export class CanvasRenderer {
   private c: Ctx
   private background = document.createElement('canvas')
-  private cover?: boolean
+  private terrain?: BiomeId | 'title'
   private scale = 1
   private time = 0
   constructor(
@@ -269,19 +358,27 @@ export class CanvasRenderer {
     this.scale = scale
     this.canvas.width = this.background.width = width
     this.canvas.height = this.background.height = height
-    this.cover = undefined
+    this.terrain = undefined
   }
   draw(s: GameState, dt: number) {
     const c = this.c,
       cover = s.phase === 'title'
-    if (s.phase !== 'paused' && s.phase !== 'shop' && s.phase !== 'gameOver') this.time += dt
+    if (
+      cover ||
+      s.phase === 'playing' ||
+      s.phase === 'levelIntro' ||
+      s.phase === 'levelClear' ||
+      s.phase === 'dailyComplete'
+    )
+      this.time += dt
     const t = this.time
-    if (this.cover !== cover) {
+    const terrain = cover ? 'title' : s.biome
+    if (this.terrain !== terrain) {
       const bg = this.background.getContext('2d')!
       bg.setTransform(this.scale, 0, 0, this.scale, 0, 0)
       bg.lineJoin = bg.lineCap = 'round'
-      landscape(bg, cover, s.world)
-      this.cover = cover
+      landscape(bg, cover, s.world, cover ? 'gold_valley' : s.biome)
+      this.terrain = terrain
     }
     c.setTransform(1, 0, 0, 1, 0, 0)
     c.drawImage(this.background, 0, 0)
@@ -317,7 +414,13 @@ export class CanvasRenderer {
       c.globalAlpha = Math.min(1, p.life * 3)
       const r = (p.size * p.life) / p.duration
       if (p.type === 'spark') star(c, p.x, p.y, r, p.color)
-      else oval(c, p.x, p.y, r, r, p.color)
+      else if (p.type === 'shard') {
+        c.save()
+        c.translate(p.x, p.y)
+        c.rotate(p.life * 10 + p.vx)
+        path(c, [-r, r, 0, -2 * r, r * 0.6, 0], p.color, '#ecffff', 1)
+        c.restore()
+      } else oval(c, p.x, p.y, r, r, p.color)
     }
     c.textAlign = 'center'
     c.font = '900 25px system-ui'
@@ -330,17 +433,21 @@ export class CanvasRenderer {
       c.fillText(p.text, p.x, p.y)
     }
     c.globalAlpha = 1
-    if (s.phase === 'playing' && s.timeLeft <= 10) {
+    const fever = s.feverRemaining > 0
+    if (s.phase === 'playing' && (fever || s.timeLeft <= 10)) {
       const { width, height } = s.world
       c.setTransform(this.scale, 0, 0, this.scale, 0, 0)
       // Align the flash with the exact second used by the HUD and tick sound.
-      c.globalAlpha = 0.18 + 0.29 * Math.max(0, Math.cos(s.timeLeft * Math.PI * 2)) ** 2
+      const color = fever ? '#ffcc24' : '#ff4127'
+      c.globalAlpha = fever
+        ? 0.42 + 0.13 * Math.sin(t * 7)
+        : 0.18 + 0.29 * Math.max(0, Math.cos(s.timeLeft * Math.PI * 2)) ** 2
       for (const horizontal of [true, false]) {
         const edge = c.createLinearGradient(0, 0, horizontal ? width : 0, horizontal ? 0 : height)
-        edge.addColorStop(0, '#ff4127')
-        edge.addColorStop(0.09, '#ff412700')
-        edge.addColorStop(0.91, '#ff412700')
-        edge.addColorStop(1, '#ff4127')
+        edge.addColorStop(0, color)
+        edge.addColorStop(0.09, color + '00')
+        edge.addColorStop(0.91, color + '00')
+        edge.addColorStop(1, color)
         c.fillStyle = edge
         c.fillRect(0, 0, width, height)
       }

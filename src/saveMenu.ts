@@ -49,6 +49,7 @@ function saveTime(timestamp: number) {
 }
 
 function status(slot: SaveSlotSnapshot) {
+  if (slot.phase === 'perkPick') return '选择天赋'
   if (slot.phase === 'shop') return '矿工商店'
   if (slot.phase === 'levelClear') return '过关结算'
   if (slot.resumePhase === 'levelIntro') return '准备开场'

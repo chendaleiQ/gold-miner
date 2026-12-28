@@ -1,9 +1,15 @@
 // Shared with the Node 24 server. Runtime imports need explicit extensions.
+import { BIOMES, biomeForLevel, LEVEL_EVENTS, levelSeconds } from '../config/biomes.ts'
+import { MAX_FEVER_DURATION, PERKS } from '../config/perks.ts'
 import { ITEMS, SHOP_ITEMS } from '../config/items.ts'
 import { levelName } from '../config/levels.ts'
 import { LANDSCAPE, PORTRAIT } from '../config/world.ts'
 import type {
+  BiomeId,
   GamePhase,
+  LevelEvent,
+  PerkId,
+  Perks,
   Hook,
   MineItem,
   PlayerUpgrades,
@@ -13,11 +19,20 @@ import type {
   WorldProfile,
 } from '../types/game'
 
-type SavedPhase = Exclude<GamePhase, 'title' | 'gameOver'>
+type SavedPhase = Exclude<GamePhase, 'title' | 'gameOver' | 'dailyComplete'>
 type SavedItem = MineItem & { id: number; facing: number; patrolMinX: number; patrolMaxX: number }
-export interface SaveSlotSnapshot {
+interface RunProgress {
   version: 1
-  slotId: SlotId
+  biome?: BiomeId
+  levelEvent?: LevelEvent
+  perks?: Perks
+  perkChoices?: PerkId[]
+  combo?: number
+  maxCombo?: number
+  feverMeter?: number
+  feverRemaining?: number
+  feverDuration?: number
+  hitStop?: number
   savedAt: number
   worldProfile: WorldProfile['orientation']
   phase: SavedPhase
@@ -42,15 +57,28 @@ export interface SaveSlotSnapshot {
   goalCelebrated?: boolean
 }
 
+export interface SaveSlotSnapshot extends RunProgress {
+  mode?: 'classic'
+  slotId: SlotId
+}
+
+export interface DailySnapshot extends RunProgress {
+  mode: 'daily'
+  slotId: null
+}
+
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0
 const between = (n: number, min: number, max: number) => Number.isFinite(n) && n >= min && n <= max
-const phases: SavedPhase[] = ['levelIntro', 'playing', 'paused', 'shop', 'levelClear']
+const phases: SavedPhase[] = ['levelIntro', 'playing', 'paused', 'shop', 'levelClear', 'perkPick']
+
+export const LEADERBOARD_MAX_SCORE = 10_000_000
+const SNAPSHOT_MAX_SCORE = 1_000_000_000
 
 export function validRecord(score: unknown, level: unknown) {
   return (
     typeof score === 'number' &&
     count(score) &&
-    score <= 10_000_000 &&
+    score <= LEADERBOARD_MAX_SCORE &&
     typeof level === 'number' &&
     Number.isInteger(level) &&
     level >= 1 &&
@@ -58,12 +86,69 @@ export function validRecord(score: unknown, level: unknown) {
   )
 }
 
+function validProgress(s: SaveSlotSnapshot | DailySnapshot) {
+  if (s.biome !== undefined && (typeof s.biome !== 'string' || !Object.hasOwn(BIOMES, s.biome)))
+    return false
+  if (
+    s.levelEvent !== undefined &&
+    (typeof s.levelEvent !== 'string' || !Object.hasOwn(LEVEL_EVENTS, s.levelEvent))
+  )
+    return false
+  if (
+    s.levelEvent === 'treasure_bonus' &&
+    (s.level % 5 !== 0 || s.targetScore !== s.levelStartScore)
+  )
+    return false
+  for (const n of [s.combo, s.maxCombo]) {
+    if (n !== undefined && (!count(n) || (s.mode !== 'daily' && n > 9999 * 256))) return false
+  }
+  if (s.maxCombo !== undefined && s.maxCombo < (s.combo ?? 0)) return false
+  if (s.feverMeter !== undefined && !between(s.feverMeter, 0, 100)) return false
+  if (s.hitStop !== undefined && !between(s.hitStop, 0, 0.055)) return false
+  const { perks = {}, perkChoices = [] } = s
+  if (!perks || typeof perks !== 'object' || Array.isArray(perks)) return false
+  for (const [id, rank] of Object.entries(perks)) {
+    if (!Object.hasOwn(PERKS, id) || !count(rank) || rank > PERKS[id as PerkId].max) return false
+  }
+  const limit = perks.fever_extend ? MAX_FEVER_DURATION : 8
+  if (s.feverRemaining !== undefined && !between(s.feverRemaining, 0, limit)) return false
+  if (s.feverDuration !== undefined && !between(s.feverDuration, s.feverRemaining ?? 0, limit))
+    return false
+  return (
+    Array.isArray(perkChoices) &&
+    perkChoices.length <= 3 &&
+    (s.phase === 'perkPick') === perkChoices.length > 0 &&
+    new Set(perkChoices).size === perkChoices.length &&
+    perkChoices.every(
+      (id) =>
+        typeof id === 'string' && Object.hasOwn(PERKS, id) && (perks[id] ?? 0) < PERKS[id].max,
+    ) &&
+    between(
+      s.timeRemaining,
+      0,
+      levelSeconds(
+        s.levelEvent ?? 'none',
+        perks.time_hourglass,
+        s.biome,
+        perks.clockwork_overdrive,
+      ),
+    )
+  )
+}
+
 export function validSnapshot(value: unknown, slot: SlotId): value is SaveSlotSnapshot {
   const s = value as SaveSlotSnapshot
+  return (
+    [1, 2, 3].includes(slot) &&
+    s?.slotId === slot &&
+    (s.mode === undefined || s.mode === 'classic') &&
+    validRun(s)
+  )
+}
+
+function validRun(s: SaveSlotSnapshot | DailySnapshot) {
   if (
-    s?.version !== 1 ||
-    ![1, 2, 3].includes(slot) ||
-    s.slotId !== slot ||
+    s.version !== 1 ||
     !count(s.savedAt) ||
     !['portrait', 'landscape'].includes(s.worldProfile) ||
     !phases.includes(s.phase) ||
@@ -73,15 +158,17 @@ export function validSnapshot(value: unknown, slot: SlotId): value is SaveSlotSn
     (s.goalCelebrated !== undefined && typeof s.goalCelebrated !== 'boolean') ||
     typeof s.levelName !== 'string' ||
     !/^[\p{L}\p{N} ]{1,40}$/u.test(s.levelName) ||
-    !validRecord(s.score, s.level) ||
-    !validRecord(s.earned, s.level) ||
-    ![s.targetScore, s.levelStartScore, s.collected, s.survey, s.seed, s.dynamiteCount].every(
-      count,
+    !count(s.level) ||
+    s.level < 1 ||
+    (s.mode !== 'daily' && s.level > 9999) ||
+    ![s.score, s.earned, s.targetScore, s.levelStartScore].every(
+      (value) => count(value) && value <= SNAPSHOT_MAX_SCORE,
     ) ||
-    s.targetScore < 1 ||
+    ![s.collected, s.survey, s.seed, s.dynamiteCount].every(count) ||
+    (s.targetScore < 1 && s.levelEvent !== 'treasure_bonus') ||
     s.seed > 0xffffffff ||
     s.survey > 7 ||
-    !between(s.timeRemaining, 0, 60) ||
+    !validProgress(s) ||
     !between(s.introTimer, 0, 1.8) ||
     !SHOP_ITEMS.every(({ id }) => id === 'dynamite' || typeof s.upgrades?.[id] === 'boolean')
   )
@@ -97,6 +184,11 @@ export function validSnapshot(value: unknown, slot: SlotId): value is SaveSlotSn
         typeof i.kind === 'string' &&
         Object.hasOwn(ITEMS, i.kind) &&
         typeof i.active === 'boolean' &&
+        (i.iceIntact === undefined ||
+          (i.kind === 'frozen_chest' && typeof i.iceIntact === 'boolean')) &&
+        (i.kind !== 'frozen_chest' || between(i.value, 750, 1200)) &&
+        (i.kind !== 'mimic_chest' || between(i.value, 900, 1400)) &&
+        (i.kind !== 'mythril' || i.value === 850) &&
         between(i.x, 0, w.width) &&
         between(i.y, w.surface, w.height) &&
         between(i.homeX, 0, w.width) &&
@@ -149,12 +241,45 @@ export function validSnapshot(value: unknown, slot: SlotId): value is SaveSlotSn
 // Never copy the input object or its children wholesale, even after validation.
 export function parseSnapshot(value: unknown, slot: SlotId): SaveSlotSnapshot | null {
   if (!validSnapshot(value, slot)) return null
-  const s = value
+  return { ...cleanProgress(value), mode: 'classic', slotId: slot }
+}
+
+export function parseDailySnapshot(value: unknown): DailySnapshot | null {
+  const s = value as DailySnapshot
+  if (s?.mode !== 'daily' || s.slotId !== null || !validRun(s)) return null
+  // Daily saves have no legacy format. Missing gameplay fields would silently
+  // reroll progress or reset buffs on resume.
+  if (
+    s.items.some((item) => item.kind === 'frozen_chest' && typeof item.iceIntact !== 'boolean') ||
+    s.biome === undefined ||
+    s.levelEvent === undefined ||
+    s.perks === undefined ||
+    s.feverDuration === undefined ||
+    s.feverRemaining === undefined ||
+    s.feverMeter === undefined ||
+    s.combo === undefined ||
+    s.maxCombo === undefined ||
+    s.hitStop === undefined
+  )
+    return null
+  return { ...cleanProgress(s), mode: 'daily', slotId: null }
+}
+
+function cleanProgress(s: RunProgress): RunProgress {
   const { strength, clover, rock_book, diamond_polish } = s.upgrades
   const { state, origin, angle, direction, length, grabbedItemId, angularVelocity } = s.hook
   return {
     version: 1,
-    slotId: slot,
+    biome: s.biome ?? biomeForLevel(s.level),
+    levelEvent: s.levelEvent ?? 'none',
+    perks: { ...s.perks },
+    perkChoices: [...(s.perkChoices ?? [])],
+    combo: s.combo ?? 0,
+    maxCombo: s.maxCombo ?? s.combo ?? 0,
+    feverMeter: s.feverMeter ?? 0,
+    feverRemaining: s.feverRemaining ?? 0,
+    feverDuration: s.feverDuration ?? (s.feverRemaining ? Math.max(8, s.feverRemaining) : 0),
+    hitStop: s.hitStop ?? 0,
     savedAt: s.savedAt,
     worldProfile: s.worldProfile,
     phase: s.phase,
@@ -186,6 +311,7 @@ export function parseSnapshot(value: unknown, slot: SlotId): SaveSlotSnapshot | 
     items: s.items.map((i) => ({
       id: i.id,
       kind: i.kind,
+      ...(i.kind === 'frozen_chest' ? { iceIntact: i.iceIntact ?? i.active } : {}),
       x: i.x,
       y: i.y,
       radius: i.radius,

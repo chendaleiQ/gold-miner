@@ -12,7 +12,8 @@ import {
 import type { SlotId } from '../../types/game'
 import { accountDialogs, accountMenu } from '../../accountMenu'
 import { CloudSync, mergeProgress } from '../cloud'
-import { AUTH_KEY, readAuth, writeAuth } from '../client'
+import { AUTH_KEY, readAuth, submitDailyScore, submitLeaderboardScore, writeAuth } from '../client'
+import { DAILY_RESUME_KEY } from '../../engine/dailySave'
 
 const profile = { nickname: '矿工甲', maskedPhone: '138****8000', bestScore: 150, bestLevel: 3 }
 const auth = {
@@ -47,6 +48,52 @@ afterEach(() => {
 })
 
 describe('cloud progress', () => {
+  it('defers classic slot merging during daily login, including reconnect and board reads', async () => {
+    const state = createInitialState()
+    state.mode = 'daily'
+    state.phase = 'gameOver'
+    state.earned = 8000
+    const cloud = new CloudSync(state, vi.fn())
+    saveToSlot(slot(1, 100))
+    const original = localStorage.getItem(SAVE_KEY)
+    const data = remote()
+    data.slots[1] = slot(1, 200)
+    const fetch = vi.fn().mockResolvedValueOnce(ok({ ...data, user: profile, token: 'daily' }))
+    vi.stubGlobal('fetch', fetch)
+    await cloud.login('13800138000')
+    expect(cloud.auth?.token).toBe('daily')
+    await cloud.refresh()
+    await cloud.flush()
+    expect(localStorage.getItem(SAVE_KEY)).toBe(original)
+    expect(state).toMatchObject({ mode: 'daily', phase: 'gameOver', earned: 8000 })
+    state.mode = 'classic'
+    state.phase = 'title'
+    cloud.finishDailyLogin()
+    expect(readAuth()?.token).toBe('daily')
+    expect(loadSaveStore().slots[1]).toEqual(data.slots[1])
+    expect(loadHighScore()).toEqual({ score: 150, level: 3 })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('discards expired daily credentials and ignores a late 401 from an older session', async () => {
+    const state = createInitialState()
+    state.mode = 'daily'
+    const cloud = new CloudSync(state, vi.fn())
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(ok({ ...remote(), user: profile, token: 'first' }))
+      .mockResolvedValueOnce(ok({ ...remote(), user: profile, token: 'next' }))
+    vi.stubGlobal('fetch', fetch)
+    await cloud.login('13800138000')
+    cloud.expireSession('first')
+    cloud.finishDailyLogin()
+    expect(cloud.auth).toBeNull()
+    expect(readAuth()).toBeNull()
+    expect(localStorage.getItem(SAVE_KEY)).toBeNull()
+    await cloud.login('13800138001')
+    cloud.expireSession('first')
+    expect(cloud.auth?.token).toBe('next')
+  })
+
   it('merges three guest slots independently, uploads only newer copies and preserves cumulative earnings', async () => {
     const data = remote()
     data.slots[1] = slot(1, 300)
@@ -493,4 +540,91 @@ describe('cloud progress', () => {
     expect(readAuth()?.token).toBe('session-B')
     expect(loadSaveStore()).toMatchObject(store)
   })
+})
+
+it('caps only outbound leaderboard fields for deep runs', async () => {
+  const fetch = vi.fn().mockImplementation(() => Promise.resolve(ok({})))
+  vi.stubGlobal('fetch', fetch)
+  const run = { day: '2026-12-28', score: 18_000_000, level: 1024, maxCombo: 1500 }
+  await submitLeaderboardScore('token', run.score, run.level)
+  await submitDailyScore(run, 'token')
+  expect(fetch.mock.calls.map(([, init]) => JSON.parse(init.body))).toEqual([
+    { score: 10_000_000, level: 1024 },
+    { day: run.day, score: 10_000_000, level: 999, maxCombo: 999 },
+  ])
+  expect(run.score).toBe(18_000_000)
+})
+
+it('clears daily progress before notifying logout listeners or contacting the server', async () => {
+  const { state } = signedIn()
+  localStorage.setItem(DAILY_RESUME_KEY, 'private')
+  const observed: (string | null)[] = []
+  const cloud = new CloudSync(state, () => {
+    if (!readAuth()) observed.push(localStorage.getItem(DAILY_RESUME_KEY))
+  })
+  vi.stubGlobal('fetch', async () => {
+    observed.push(localStorage.getItem(DAILY_RESUME_KEY))
+    return ok({})
+  })
+  await cloud.logout()
+  expect(observed).toEqual([null, null])
+})
+
+it.each(['close', 'title', 'restart'])('ignores delayed guest login after %s', async (action) => {
+  document.body.innerHTML = accountDialogs
+  const state = createInitialState()
+  state.mode = 'daily'
+  state.phase = 'dailyComplete'
+  const cloud = new CloudSync(state, vi.fn())
+  const onLogin = vi.fn()
+  const menu = accountMenu(cloud, onLogin)
+  let resolve!: (reply: Response) => void
+  const response = new Promise<Response>((done) => (resolve = done))
+  const fetch = vi.fn(() => response)
+  vi.stubGlobal('fetch', fetch)
+  menu.handle('account')
+  document.querySelector<HTMLInputElement>('[name=phone]')!.value = '13800138000'
+  const form = document.querySelector('form')!
+  const pending = form.onsubmit!(new SubmitEvent('submit'))
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalledOnce())
+  if (action === 'close') menu.handle('close-account')
+  else {
+    menu.dismiss()
+    if (action === 'title') {
+      state.mode = 'classic'
+      state.phase = 'title'
+    } else state.dailyRunId = 'next'
+  }
+  menu.handle('account')
+  resolve(ok({ ...remote(), user: profile, token: 'late' }))
+  await pending
+  expect(onLogin).not.toHaveBeenCalled()
+  expect(cloud.auth).toBeNull()
+  expect(readAuth()).toBeNull()
+  expect(localStorage.getItem(SAVE_KEY)).toBeNull()
+  expect(document.querySelector('#account[open]')).not.toBeNull()
+  menu.dismiss()
+})
+
+it('keeps classic personal level and ignores a late daily board from a previous menu', async () => {
+  document.body.innerHTML = accountDialogs
+  const { cloud } = signedIn()
+  let resolve!: (reply: Response) => void
+  const response = new Promise<Response>((done) => (resolve = done))
+  const fetch = vi.fn().mockReturnValueOnce(response).mockResolvedValueOnce(
+    ok({ entries: [], myEntry: { rank: 63, bestScore: 888, bestLevel: 42 } }),
+  )
+  vi.stubGlobal('fetch', fetch)
+  const first = accountMenu(cloud)
+  const pending = first.showBoard(true)
+  first.handle('close-board')
+  const second = accountMenu(cloud)
+  await second.showBoard()
+  const banner = document.getElementById('my-rank')!
+  expect(banner.textContent).toContain('第 42 关')
+  resolve(ok({ day: 'old', entries: [], myEntry: { rank: 1, bestLevel: 1 } }))
+  await pending
+  expect(banner.textContent).toContain('第 42 关')
+  expect(document.getElementById('board-day')!.textContent).toBe('')
+  second.dismiss()
 })

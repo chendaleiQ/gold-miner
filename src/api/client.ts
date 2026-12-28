@@ -1,4 +1,5 @@
 import type { SaveSlotSnapshot, SaveStore } from '../engine/saveSlots'
+import { LEADERBOARD_MAX_SCORE } from '../engine/snapshot'
 import type { SlotId } from '../types/game'
 
 export interface Auth {
@@ -114,7 +115,34 @@ export const deleteCloudSave = (token: string, id: SlotId, revision = 0) =>
   request<{ ok: true; revision: number }>('saves/' + id, token, 'DELETE', { revision })
 export const submitLeaderboardScore = (token: string, score: number, level: number) =>
   request<Best & { ok: true; rank: number | null }>('leaderboard/submit', token, 'POST', {
-    score,
+    score: Math.min(score, LEADERBOARD_MAX_SCORE),
     level,
   })
 export const fetchLeaderboard = (token?: string) => request<Leaderboard>('leaderboard', token)
+
+export interface DailyScore {
+  day: string
+  score: number
+  level: number
+  maxCombo?: number
+}
+interface DailyLeaderboard extends Leaderboard {
+  day: string
+}
+export const fetchDailyLeaderboard = (day?: string, token = readAuth()?.token) =>
+  request<DailyLeaderboard>(
+    'daily-leaderboard' + (day === undefined ? '' : '?day=' + encodeURIComponent(day)),
+    token,
+  )
+export const submitDailyScore = (score: DailyScore, token = readAuth()?.token) =>
+  request<Best & { ok: true; day: string; rank: number }>(
+    'daily-leaderboard/submit',
+    token,
+    'POST',
+    {
+      ...score,
+      score: Math.min(score.score, LEADERBOARD_MAX_SCORE),
+      level: Math.min(score.level, 999),
+      maxCombo: score.maxCombo === undefined ? undefined : Math.min(score.maxCombo, 999),
+    },
+  )

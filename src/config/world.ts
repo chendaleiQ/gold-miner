@@ -70,6 +70,6 @@ export function remapItem(item: MineItem, from: WorldProfile, to: WorldProfile) 
     const { min, max } = patrolBounds(item, to)
     // Keep a visible margin even when a patrol maps to the landscape edge.
     item.x = Math.max(min, bounds.left, Math.min(max, bounds.right, item.homeX + offset))
-    item.vx = Math.sign(item.vx) * ITEMS[item.kind].speed! * to.moleSpeed
+    item.vx = (item.vx / from.moleSpeed) * to.moleSpeed
   }
 }

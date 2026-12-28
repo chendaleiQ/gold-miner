@@ -1,5 +1,5 @@
 import { makeItem } from './items.ts'
-import type { LevelConfig, MineItem, MineItemKind } from '../types/game'
+import type { LevelEvent, LevelConfig, MineItem, MineItemKind } from '../types/game'
 
 // Layout keys keep the hand-placed rows easy to adjust in world coordinates.
 const symbols = {
@@ -13,10 +13,18 @@ const symbols = {
   t: 'tnt',
   m: 'mole',
   M: 'mole_diamond',
+  f: 'frozen_chest',
+  c: 'mimic_chest',
+  a: 'mythril',
 } as const
 type Placement = [keyof typeof symbols, number, number]
 
-function map(level: number, name: string, targetDelta: number, ...layout: Placement[]): LevelConfig {
+function map(
+  level: number,
+  name: string,
+  targetDelta: number,
+  ...layout: Placement[]
+): LevelConfig {
   return {
     level,
     name,
@@ -65,7 +73,7 @@ export const LEVELS: LevelConfig[] = [
     ['G', 199, 366],
     ['G', 734, 353],
     ['b', 870, 391],
-    ['R', 373, 445],
+    ['f', 373, 445],
     ['g', 597, 438],
     ['r', 112, 488],
     ['g', 841, 516],
@@ -85,7 +93,7 @@ export const LEVELS: LevelConfig[] = [
     ['t', 272, 343],
     ['g', 377, 363],
     ['G', 620, 342],
-    ['R', 839, 339],
+    ['c', 839, 339],
     ['m', 485, 433],
     ['R', 163, 464],
     ['b', 734, 447],
@@ -112,7 +120,7 @@ export const LEVELS: LevelConfig[] = [
     ['M', 511, 439],
     ['g', 888, 453],
     ['d', 97, 574],
-    ['R', 387, 554],
+    ['a', 387, 554],
     ['d', 564, 578],
     ['G', 710, 546],
     ['r', 844, 585],
@@ -129,13 +137,13 @@ export const LEVELS: LevelConfig[] = [
     ['G', 150, 353],
     ['b', 380, 326],
     ['M', 668, 337],
-    ['R', 275, 416],
+    ['f', 275, 416],
     ['g', 522, 422],
     ['t', 819, 414],
     ['M', 178, 505],
-    ['G', 410, 537],
+    ['a', 410, 537],
     ['r', 673, 503],
-    ['G', 862, 554],
+    ['c', 862, 554],
     ['d', 306, 591],
     ['d', 582, 578],
   ),
@@ -158,9 +166,9 @@ export const LEVELS: LevelConfig[] = [
     ['G', 711, 464],
     ['d', 899, 456],
     ['d', 96, 571],
-    ['G', 285, 562],
+    ['a', 285, 562],
     ['d', 509, 566],
-    ['R', 630, 578],
+    ['c', 630, 578],
     ['g', 858, 570],
   ),
   map(
@@ -174,7 +182,7 @@ export const LEVELS: LevelConfig[] = [
     ['g', 887, 233],
     ['d', 83, 344],
     ['M', 351, 336],
-    ['R', 570, 344],
+    ['f', 570, 344],
     ['G', 753, 337],
     ['G', 226, 432],
     ['g', 468, 431],
@@ -182,7 +190,7 @@ export const LEVELS: LevelConfig[] = [
     ['d', 852, 430],
     ['M', 126, 528],
     ['t', 337, 554],
-    ['G', 502, 564],
+    ['a', 502, 564],
     ['d', 658, 562],
     ['G', 826, 562],
   ),
@@ -193,15 +201,15 @@ export const LEVELS: LevelConfig[] = [
     ['g', 130, 225],
     ['m', 342, 232],
     ['g', 624, 224],
-    ['t', 795, 236],
+    ['t', 770, 236],
     ['s', 897, 229],
     ['G', 205, 328],
-    ['R', 435, 332],
+    ['f', 435, 332],
     ['M', 673, 317],
     ['d', 72, 417],
     ['g', 343, 420],
     ['b', 540, 413],
-    ['G', 830, 399],
+    ['c', 830, 399],
     ['t', 170, 487],
     ['M', 453, 494],
     ['R', 700, 483],
@@ -225,11 +233,11 @@ export const LEVELS: LevelConfig[] = [
     ['G', 644, 327],
     ['d', 855, 323],
     ['M', 222, 433],
-    ['R', 470, 430],
+    ['f', 470, 430],
     ['t', 729, 429],
     ['G', 874, 440],
     ['d', 94, 535],
-    ['G', 336, 567],
+    ['a', 336, 567],
     ['d', 540, 568],
     ['M', 731, 552],
     ['r', 898, 582],
@@ -242,7 +250,7 @@ export const LEVELS: LevelConfig[] = [
     ['M', 301, 225],
     ['t', 538, 233],
     ['g', 723, 222],
-    ['R', 857, 246],
+    ['c', 857, 246],
     ['G', 198, 332],
     ['r', 396, 321],
     ['M', 652, 319],
@@ -257,8 +265,8 @@ export const LEVELS: LevelConfig[] = [
     ['d', 573, 506],
     ['g', 881, 528],
     ['d', 70, 597],
-    ['G', 477, 583],
-    ['G', 701, 577],
+    ['a', 477, 583],
+    ['f', 701, 577],
   ),
 ]
 
@@ -266,26 +274,28 @@ export function levelName(level: number) {
   return LEVELS[level - 1]?.name ?? '无尽深井'
 }
 
-export function generateEndlessLevel(levelNumber: number): LevelConfig {
+export function generateEndlessLevel(levelNumber: number, layoutRng?: () => number): LevelConfig {
   let seed = Math.imul(levelNumber, 2654435761) >>> 0
-  const random = () => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed / 4294967296
-  }
+  const random =
+    layoutRng ??
+    (() => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+      return seed / 4294967296
+    })
   // Limit horizontal jitter so two large nuggets fit side by side even at 540px.
   // Fixed ore budget, shuffled positions. One empty adjacent slot per mole lane.
   const pool: MineItemKind[] = [
     ...Array<MineItemKind>(5).fill('gold_large'),
     'gold_medium',
-    'gold_medium',
+    'mythril',
     'gold_medium',
     'diamond',
     'diamond',
     'diamond',
     'diamond',
     'rock_small',
-    'rock_large',
-    'rock_large',
+    'frozen_chest',
+    'mimic_chest',
     'mystery_bag',
     'tnt',
     'tnt',
@@ -314,4 +324,42 @@ export function generateEndlessLevel(levelNumber: number): LevelConfig {
     items,
     targetDelta: Math.min(4700, 3500 + 100 * (levelNumber - 10)),
   }
+}
+
+// Keep the original collision-safe rows and patrol lanes, including in portrait.
+// Events fill existing rock slots rather than dropping hazards on top of ore.
+export function populateLevel(
+  config: LevelConfig,
+  event: LevelEvent,
+  rng: () => number,
+  mirror = false,
+) {
+  const items = config.items.map(({ kind, x, y }) => {
+    if (event === 'heavy_vein') {
+      if (kind === 'gold_small') kind = 'gold_large'
+      else if (kind === 'gold_medium') kind = 'mythril'
+    }
+    if (kind === 'rock_small' || kind === 'rock_large') {
+      if (event === 'diamond_rush' || event === 'treasure_bonus') kind = 'diamond'
+      if (event === 'tnt_party') kind = 'tnt'
+      if (event === 'chest_vault')
+        kind = (['frozen_chest', 'mystery_bag', 'mimic_chest'] as const)[Math.floor(rng() * 3)]
+    }
+    if (event === 'treasure_bonus' && (kind === 'tnt' || kind === 'gold_small')) kind = 'diamond'
+    if ((event === 'mole_frenzy' || event === 'treasure_bonus') && kind === 'mole')
+      kind = 'mole_diamond'
+    const item = makeItem(kind, mirror ? 960 - x : x, y)
+    if (event === 'mole_frenzy') item.vx *= 1.45
+    if (kind === 'frozen_chest') item.value += Math.floor(rng() * 451)
+    if (kind === 'mimic_chest') item.value += Math.floor(rng() * 501)
+    return item
+  })
+  if (event === 'black_market') {
+    // Use the open strip above the first row, clear of the resting hook.
+    items.push(
+      makeItem('diamond', mirror ? 600 : 360, 163),
+      makeItem('mythril', mirror ? 360 : 600, 166),
+    )
+  }
+  return items
 }

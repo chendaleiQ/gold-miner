@@ -1,4 +1,5 @@
 import { track } from '../analytics'
+import { clearDailyResume } from '../engine/dailySave'
 import { createInitialState, saveHighScore } from '../engine/gameState'
 import {
   emptyStore,
@@ -9,7 +10,7 @@ import {
   updateStore,
   type SaveStore,
 } from '../engine/saveSlots'
-import { parseSnapshot } from '../engine/snapshot'
+import { LEADERBOARD_MAX_SCORE, parseSnapshot } from '../engine/snapshot'
 import type { GameState, HighScoreRecord, SlotId } from '../types/game'
 import * as api from './client'
 
@@ -118,6 +119,7 @@ export class CloudSync {
   private score?: HighScoreRecord
   private running?: Promise<{ ok: boolean }>
   private rejectedScore = false
+  private pendingLogin?: { auth: api.Auth; remote: Remote }
 
   constructor(
     private state: GameState,
@@ -151,8 +153,7 @@ export class CloudSync {
   private failure(token: string, error: unknown, pull = false) {
     if (this.auth?.token !== token) return
     if (error instanceof api.ApiError && error.status === 401) {
-      // Keep the owner so that this offline cache cannot become a guest import.
-      this.setAuth(null)
+      this.expireSession(token)
     } else {
       this.offline = true
       clearTimeout(this.timer)
@@ -186,20 +187,58 @@ export class CloudSync {
     s.highScore = best
     saveHighScore(best)
     this.setAuth(auth)
-    if (!this.rejectedScore && (best.score > remote.bestScore || best.level > remote.bestLevel))
+    if (
+      !this.rejectedScore &&
+      (Math.min(best.score, LEADERBOARD_MAX_SCORE) > remote.bestScore || best.level > remote.bestLevel)
+    )
       this.score = best
   }
 
-  async login(phone: string, nickname?: string) {
+  async login(phone: string, nickname?: string, modalActive = () => true) {
+    const { mode, dailyRunId } = this.state
+    const isCurrent = () =>
+      modalActive() && mode === this.state.mode && dailyRunId === this.state.dailyRunId
     const owner = await ownerFor(phone)
+    if (!isCurrent()) return
     const result = await api.loginWithPhone(phone, nickname?.trim() || undefined)
+    if (!isCurrent()) return
     const {
       token,
       user: { nickname: name, maskedPhone },
     } = result
-    this.apply({ token, nickname: name, maskedPhone, owner }, { ...result, ...result.user })
+    const auth = { token, nickname: name, maskedPhone, owner }
+    const remote = { ...result, ...result.user }
+    // A guest can join the daily board without importing or replacing classic slots mid-run.
+    if (this.state.mode === 'daily') {
+      this.pendingLogin = { auth, remote }
+      this.auth = auth
+      this.changed()
+    } else {
+      this.apply(auth, remote)
+      void this.flush()
+    }
     track('cloud_login')
+  }
+
+  finishDailyLogin() {
+    if (!this.pendingLogin) return
+    const { auth, remote } = this.pendingLogin
+    this.pendingLogin = undefined
+    try {
+      this.apply(auth, remote)
+    } catch (error) {
+      // Never leave an account bound to a guest store after a failed local write.
+      this.setAuth(null)
+      throw error
+    }
     void this.flush()
+  }
+
+  expireSession(token: string) {
+    if (this.auth?.token !== token) return
+    // Keep the owner so that this offline cache cannot become a guest import.
+    this.pendingLogin = undefined
+    this.setAuth(null)
   }
 
   refresh() {
@@ -239,6 +278,7 @@ export class CloudSync {
     replaceStore(emptyStore())
     saveHighScore({ score: 0, level: 1 })
     Object.assign(this.state, createInitialState(this.state.world))
+    clearDailyResume()
     this.setAuth(null)
     await api.logoutSession(auth.token).catch(() => {})
   }

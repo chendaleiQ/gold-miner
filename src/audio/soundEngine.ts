@@ -86,7 +86,7 @@ export class SoundEngine {
 
   // Called from the game loop. Schedule slightly ahead on the audio clock, never
   // catch up missed bars or leave a timer running when the page is hidden.
-  updateMusic(playing: boolean) {
+  updateMusic(playing: boolean, feverActive = false) {
     const c = this.ctx
     if (!playing || this.muted || !this.bgm || !c || c.state !== 'running') {
       this.music?.disconnect()
@@ -107,7 +107,8 @@ export class SoundEngine {
         const note = tune[bar][beat]
         if (note) pluck(c, this.music, this.nextBeat, note, false)
         if (beat % 2 === 0) pluck(c, this.music, this.nextBeat, bass[bar][(beat / 2) % 2], true)
-        this.nextBeat += beat % 2 ? 0.2 : 0.28
+        if (feverActive && beat % 2) pluck(c, this.music, this.nextBeat, bass[bar][1] + 12, true)
+        this.nextBeat += (beat % 2 ? 0.2 : 0.28) * (feverActive ? 0.7 : 1)
         this.step = (this.step + 1) % (tune.length * 8)
       }
     } catch {
@@ -145,8 +146,11 @@ export class SoundEngine {
       const noise = (seconds: number, frequency: number) => {
         const buffer = c.createBuffer(1, Math.floor(c.sampleRate * seconds), c.sampleRate)
         const data = buffer.getChannelData(0)
-        for (let i = 0; i < data.length; i++)
-          data[i] = (Math.random() * 2 - 1) * (1 - i / data.length) ** 3
+        let seed = frequency
+        for (let i = 0; i < data.length; i++) {
+          seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+          data[i] = (seed / 0x80000000 - 1) * (1 - i / data.length) ** 3
+        }
         const src = c.createBufferSource(),
           filter = c.createBiquadFilter()
         filter.type = 'lowpass'
@@ -156,6 +160,25 @@ export class SoundEngine {
         src.start()
       }
       switch (event) {
+        case 'iceShatter':
+          notes([3136, 2217, 3520, 1568], 0.032)
+          noise(0.23, 7800)
+          break
+        case 'magnetPull':
+          tone(330, 0.12, 0, 1320, 'triangle')
+          tone(660, 0.1, 0.05, 1980)
+          break
+        case 'mimicTug':
+          tone(185, 0.09, 0, 390, 'triangle')
+          tone(290, 0.07, 0.05, 170)
+          break
+        case 'perkPick':
+          notes([587, 880, 1175, 1760], 0.065)
+          break
+        case 'feverStart':
+          notes([523, 659, 784, 1047, 1319, 1568, 2093], 0.058)
+          tone(130, 0.44, 0, 523, 'triangle')
+          break
         case 'launch':
           noise(0.23, 2800)
           tone(580, 0.17, 0, 95)

@@ -51,6 +51,7 @@ it('reports actual starts, restored games, level outcomes and board opens once p
   advance(3)
   expect(events).toEqual(['game_continue', 'level_clear'])
   click('shop')
+  document.querySelector<HTMLButtonElement>('#overlay [data-perk]')!.click()
   click('next')
   advance(2000)
   expect(events).toEqual(['game_continue', 'level_clear', 'game_over'])

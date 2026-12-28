@@ -12,7 +12,7 @@ COPY --from=build /app/package.json ./
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server/*.mjs ./server/
 COPY --from=build /app/src/engine/snapshot.ts ./src/engine/
-COPY --from=build /app/src/config/items.ts /app/src/config/levels.ts /app/src/config/world.ts ./src/config/
+COPY --from=build /app/src/config/*.ts ./src/config/
 # Exercise the shared TS imports with Node's runtime resolver before publishing.
 RUN node --input-type=module -e "import { createApp } from './server/app.mjs'; createApp({dbPath: ':memory:'}).close()" \
     && mkdir -p /data && chown node:node /data

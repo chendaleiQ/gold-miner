@@ -93,7 +93,7 @@ export function drawItem(
   y: number,
   radius: number,
   t: number,
-  motion?: { vx: number; active: boolean },
+  motion?: { vx: number; active: boolean; iceIntact?: boolean },
 ) {
   const { color, highlight } = ITEMS[kind]
   const shine = Math.max(0, Math.sin(t * 3.7 + x * 0.13)) ** 5
@@ -105,7 +105,13 @@ export function drawItem(
     const gold = kind.startsWith('gold')
     c.rotate(Math.sin(x) * 0.23)
     const shade = gold ? '#e47510' : '#4c435c'
-    path(c, [-19, 3, -14, -10, -4, -17, 9, -15, 17, -5, 19, 7, 10, 16, -6, 17, -16, 12], color, ink, 2.5)
+    path(
+      c,
+      [-19, 3, -14, -10, -4, -17, 9, -15, 17, -5, 19, 7, 10, 16, -6, 17, -16, 12],
+      color,
+      ink,
+      2.5,
+    )
     path(c, [-18, 3, -13, -9, -4, -16, 9, -14, 1, -9, -8, -7, -11, 1], highlight)
     path(c, [-18, 3, -11, 1, -5, 11, 9, 8, 16, -5, 18, 7, 10, 15, -6, 16, -15, 11], shade)
     path(c, [-5, 11, 9, 8, 17, 6, 10, 14], gold ? '#ffcc26' : '#635b70')
@@ -122,6 +128,56 @@ export function drawItem(
   } else if (kind === 'diamond') {
     gem(c)
     star(c, 9, -11, 4 + shine * 10)
+  } else if (kind === 'mythril') {
+    path(c, [-17, 7, -13, -8, -2, -18, 12, -12, 18, 3, 7, 16, -9, 15], color, '#302454', 3)
+    path(c, [-16, 7, -12, -8, -2, -16, -5, -3], highlight)
+    path(c, [-5, -3, -2, -16, 11, -11, 6, -4], '#c8cbff')
+    path(c, [-16, 7, -5, -3, 6, -4, 4, 9], '#edeaff')
+    path(c, [6, -4, 11, -11, 17, 3, 6, 15, 4, 9], '#7350c9')
+    path(c, [-15, 8, 4, 9, 6, 15, -9, 14], '#5545a4')
+    star(c, 6, -5, 5 + 8 * shine, '#fff')
+    star(c, -10, 8, 5 - 3 * shine, '#ffd6ff')
+  } else if (kind === 'frozen_chest' || kind === 'mimic_chest') {
+    const mimic = kind === 'mimic_chest'
+    const struggling = mimic && motion?.active === false
+    const bite = Math.sin(t * (struggling ? 22 : 4))
+    if (mimic) c.rotate(bite * (struggling ? 0.16 : 0.04))
+    rect(c, -16, -7, 32, 21, 4, color, ink, 2.5)
+    for (const x of [-13, 9]) rect(c, x, -6, 4, 19, 1, '#ffba3a', ink, 1)
+    rect(c, -16, -7, 32, 12, 3, ink)
+    c.save()
+    c.translate(0, mimic ? -2 - bite * 2 : 0)
+    rect(c, -17, -13, 34, 12, 5, color, ink, 2)
+    rect(c, -17, -5, 34, 4, 1, '#ffb938', ink, 1)
+    if (mimic) {
+      for (const side of [-1, 1]) {
+        c.save()
+        c.scale(side, 1)
+        path(c, [5, 0, 11, 0, 7, 6], '#fffcd9')
+        c.shadowColor = '#ff9800'
+        c.shadowBlur = 8
+        path(c, [2, -8, 12, -12, 9, -6, 4, -6], '#ffe954')
+        c.restore()
+      }
+    }
+    c.restore()
+    if (mimic) oval(c, 0, 5, 4, 2 + bite, '#ff6981')
+    else {
+      rect(c, -5, -5, 10, 11, 2, '#ffdd65', ink, 1.5)
+      oval(c, 0, 0, 1.6, 2.5, ink)
+      if (motion?.iceIntact !== false) {
+        path(
+          c,
+          [-19, 8, -18, -10, -10, -18, 12, -17, 19, -7, 18, 12, 9, 18, -13, 16],
+          '#6ce9ffab',
+          '#d6ffff',
+          2,
+        )
+        path(c, [-17, 0, -16, -9, -9, -16, 5, -15], '#efffff')
+        path(c, [-8, 15, 1, 4, -3, 0, 7, -9], '', '#fff', 1.3)
+      }
+      star(c, 13, -11, 4 + shine * 5, highlight)
+    }
   } else if (kind === 'tnt') {
     c.rotate(-0.12)
     path(c, [0, -15, 2, -24, 10, -27], '', ink, 3)
@@ -193,7 +249,13 @@ export function miner(c: Ctx, x: number, y: number, scale: number, t: number, s:
     c.translate(side * 20, -43)
     c.rotate(
       side *
-        (lift && side === 1 ? -2.35 + Math.sin(t * 5) * 0.32 : strain ? -1.4 : reach ? -1.65 : -0.56),
+        (lift && side === 1
+          ? -2.35 + Math.sin(t * 5) * 0.32
+          : strain
+            ? -1.4
+            : reach
+              ? -1.65
+              : -0.56),
     )
     rect(c, -9, -5, 18, 27, 8, '#d64c28', ink, 3)
     rect(c, -10, 11, 20, 8, 2, '#ffe09b', ink)
@@ -208,8 +270,8 @@ export function miner(c: Ctx, x: number, y: number, scale: number, t: number, s:
   path(
     c,
     [
-      -29, -62, -20, -55, -10, -54, 0, -50, 15, -55, 29, -64, 28, -44, 21, -34, 19, -38, 10, -27, 8, -31,
-      -2, -24, -13, -31, -14, -28, -25, -39, -30, -49,
+      -29, -62, -20, -55, -10, -54, 0, -50, 15, -55, 29, -64, 28, -44, 21, -34, 19, -38, 10, -27, 8,
+      -31, -2, -24, -13, -31, -14, -28, -25, -39, -30, -49,
     ],
     beard,
     ink,

@@ -1,3 +1,7 @@
+import { getBeijingDayString } from '../../src/config/daily'
+import { makeItem } from '../../src/config/items'
+import { parseSnapshot } from '../../src/engine/snapshot'
+import legacy from '../../src/engine/__tests__/fixtures/shop-v1.json'
 import { once } from 'node:events'
 import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { request, type IncomingMessage } from 'node:http'
@@ -54,6 +58,10 @@ async function api(url: string, method = 'GET', token = '', body?: unknown, expe
   })
   const text = await response.text()
   expect(response.status, url + ' ' + text.slice(0, 100)).toBe(expected)
+  if (url.startsWith('daily-leaderboard')) {
+    expect(response.headers.get('cache-control')).toMatch(/\bno-store\b/)
+    expect(text).not.toMatch(/\b\d{11}\b/)
+  }
   expect(text).not.toContain(phone)
   expect(text).not.toContain(other)
   return JSON.parse(text)
@@ -118,7 +126,7 @@ describe('accounts', () => {
 
   it('validates profile changes and masks phone numbers even inside nicknames', async () => {
     const { token } = await login()
-    for (const nickname of ['', '  ', '\u0000', '<>', '矿'.repeat(17), 23, null]) {
+    for (const nickname of ['', '  ', '\u0000', '<>', '矿'.repeat(17), '1'.repeat(17), 23, null]) {
       await api('auth/profile', 'PATCH', token, { nickname }, 400)
     }
     await api('auth/login', 'POST', '', { phone, nickname: ' ' }, 400)
@@ -177,8 +185,8 @@ describe('cloud saves', () => {
       {},
       { ...save, version: 2 },
       { ...save, score: -1 },
-      { ...save, score: 1e8 },
-      { ...save, earned: 10_000_001 },
+      { ...save, score: 1_000_000_001 },
+      { ...save, earned: 1_000_000_001 },
       { ...save, earned: -1 },
       { ...save, level: 0 },
       { ...save, level: 10000 },
@@ -427,12 +435,13 @@ describe('revision and snapshot boundaries', () => {
 
   it('returns only canonical nested fields and accepts the exact inclusive score/level bounds', async () => {
     const { token } = await login()
-    const clean = snapshot(1, 10_000_000, 9999)
+    const clean = snapshot(1, 1_000_000_000, 9999)
     const dirty = structuredClone(clean)
     dirty.levelName = phone
     for (const object of [dirty, dirty.hook, dirty.hook.origin, dirty.items[0], dirty.upgrades])
       Object.assign(object, { secret: other })
     const res = await api('saves/1', 'PUT', token, { snapshot: dirty })
+    expect(res.bestScore).toBe(10_000_000)
     expect((await login()).slots[1]).toEqual({
       ...clean,
       savedAt: res.savedAt,
@@ -443,7 +452,7 @@ describe('revision and snapshot boundaries', () => {
     const db = openDatabase(':memory:')
     try {
       db.login(phone)
-      expect(() => db.put(phone, { ...clean, earned: 10_000_001 }, true)).toThrow(RangeError)
+      expect(() => db.put(phone, { ...clean, earned: 1_000_000_001 }, true)).toThrow(RangeError)
       expect(() => db.submit(phone, 0, 10000)).toThrow(RangeError)
       expect(() => db.submit(phone, 10_000_001, 1)).toThrow(RangeError)
       expect(db.profile(phone).bestScore).toBe(0)
@@ -509,4 +518,204 @@ describe('proxy write limits', () => {
     clock.mockReturnValue(60000)
     hit('192.0.2.5')
   })
+})
+
+describe('daily leaderboard', () => {
+  const route = 'daily-leaderboard'
+  const post = (token: string, score: number, level: number, maxCombo?: number) =>
+    api(route + '/submit', 'POST', token, { day: getBeijingDayString(), score, level, maxCombo })
+
+  it('rolls over at Beijing midnight, validates dates, and keeps both boards private', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-27T15:59:59Z'))
+    const { token } = await login()
+    expect(await post(token, 0, 1, 0)).toMatchObject({ day: '2026-12-27', rank: 1 })
+    clock.mockReturnValue(Date.parse('2026-12-27T16:00:00Z'))
+    expect(await api(route, 'GET', token)).toEqual({
+      day: '2026-12-28',
+      entries: [],
+      myEntry: null,
+      totalPlayers: 0,
+    })
+    expect((await api(route + '?day=2026-12-27')).totalPlayers).toBe(1)
+    for (const day of [
+      '',
+      '2026-1-01',
+      '2026-02-29',
+      '2026-13-01',
+      '2026-12-28x',
+      '2026-12-28&day=bad',
+    ])
+      await api(route + '?day=' + day, 'GET', '', undefined, 400)
+    for (const board of [route, 'leaderboard']) {
+      const response = await fetch(base + '/api/' + board)
+      expect(response.headers.get('cache-control')).toBe('no-store, private')
+      await response.text()
+    }
+  })
+
+  it('requires auth, today and bounded integers for every value', async () => {
+    const { token } = await login()
+    const day = getBeijingDayString()
+    const good = { day, score: 1, level: 1, maxCombo: 0 }
+    await api(route + '/submit', 'POST', '', good, 401)
+    for (const patch of [
+      { day: undefined },
+      { day: day + 'T00:00:00Z' },
+      { day: getBeijingDayString(Date.now() - 86400000) },
+      { day: getBeijingDayString(Date.now() + 86400000) },
+      { score: -1 },
+      { score: 1e7 + 1 },
+      { score: 1.2 },
+      { score: '1' },
+      { score: null },
+      { level: 0 },
+      { level: 1000 },
+      { level: 2.1 },
+      { level: true },
+      { maxCombo: -1 },
+      { maxCombo: 1000 },
+      { maxCombo: 0.1 },
+    ])
+      await api(route + '/submit', 'POST', token, { ...good, ...patch }, 400)
+    expect((await api(route)).totalPlayers).toBe(0)
+    expect(await post(token, 1e7, 999, 999)).toEqual({
+      ok: true,
+      day,
+      rank: 1,
+      bestScore: 1e7,
+      bestLevel: 999,
+    })
+    expect((await api('leaderboard')).totalPlayers).toBe(0)
+    expect((await api('saves', 'GET', token)).revisions).toEqual({})
+  })
+
+  it.each([1, 8, 35])('returns reached level %i on submit and on both rank views', async (level) => {
+    const { token } = await login()
+    const best = { bestScore: 800, bestLevel: level, rank: 1 }
+    expect(await post(token, 800, level)).toEqual({ ok: true, day: getBeijingDayString(), ...best })
+    const board = await api(route, 'GET', token)
+    expect(board.myEntry).toMatchObject(best)
+    expect(board.entries).toMatchObject([{ ...best, isMe: true }])
+  })
+
+  it('keeps one best run and breaks ties by level then first achievement, ignoring combo', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+    const a = await login(phone, '<甲>' + other)
+    const b = await login(other)
+    await post(a.token, 500, 8, 2)
+    await post(b.token, 500, 8, 99)
+    const before = await api(route)
+    expect(before.myEntry).toBeNull()
+    expect(before.entries.map((e: { isMe: boolean }) => e.isMe)).toEqual([false, false])
+    expect(before.entries[0].nickname).toBe('甲139****2222')
+    expect(await post(a.token, 499, 35, 999)).toMatchObject({ bestScore: 500, bestLevel: 8, rank: 1 })
+    await post(a.token, 500, 8, 100)
+    expect(await api(route)).toEqual(before)
+    expect(await post(b.token, 500, 35)).toMatchObject({ bestLevel: 35, rank: 1 })
+    expect(await post(a.token, 500, 35)).toMatchObject({ bestLevel: 35, rank: 2 })
+    const board = await api(route, 'GET', a.token)
+    expect(board.myEntry).toEqual({
+      nickname: '甲139****2222',
+      rank: 2,
+      bestScore: 500,
+      bestLevel: 35,
+    })
+    expect(board.entries).toEqual([
+      {
+        ...board.myEntry,
+        rank: 1,
+        nickname: '矿工 139****2222',
+        updatedAt: expect.any(Number),
+        isMe: false,
+      },
+      { ...board.myEntry, updatedAt: expect.any(Number), isMe: true },
+    ])
+    expect(board.entries[0].updatedAt).toBeLessThan(board.entries[1].updatedAt)
+    expect(await post(a.token, 501, 1)).toMatchObject({ bestScore: 501, bestLevel: 1, rank: 1 })
+    expect((await api(route, 'GET', a.token)).entries[0]).toMatchObject({
+      bestScore: 501,
+      bestLevel: 1,
+      isMe: true,
+    })
+  })
+
+  it('adds only daily_scores to a classic database and preserves sessions, profiles and saves', async () => {
+    const { token } = await login(phone, '大力士华')
+    await api('saves/1', 'PUT', token, snapshot(1))
+    const saves = await api('saves', 'GET', token)
+    const profile = await api('auth/me', 'GET', token)
+    await stop()
+    const file = path.join(dir, 'data', 'game.sqlite')
+    const old = new DatabaseSync(file)
+    const schema = "SELECT name, sql FROM sqlite_schema WHERE type='table' ORDER BY name"
+    old.exec('DROP TABLE daily_scores')
+    const classic = old.prepare(schema).all()
+    old.close()
+    expect(classic.map((row) => row.name)).toEqual(['save_slots', 'sessions', 'users'])
+    await start()
+    await post(token, 900, 35)
+    expect(await api('auth/me', 'GET', token)).toEqual(profile)
+    expect(await api('saves', 'GET', token)).toEqual(saves)
+    const upgraded = new DatabaseSync(file)
+    try {
+      expect(upgraded.prepare(schema).all().filter((row) => row.name !== 'daily_scores')).toEqual(classic)
+      expect(upgraded.prepare('PRAGMA table_info(daily_scores)').all().map((row) => row.name))
+        .toEqual(['day', 'phone', 'best_score', 'best_level', 'updated_at'])
+    } finally {
+      upgraded.close()
+    }
+  })
+
+  it('masks legacy names on reads and shares write limits with login', async () => {
+    await stop()
+    await start(2)
+    const { token } = await login()
+    await post(token, 320, 2, 1)
+    await api(route + '/submit', 'POST', token, {}, 429)
+    const db = new DatabaseSync(path.join(dir, 'data', 'game.sqlite'))
+    try {
+      db.prepare('UPDATE users SET nickname=? WHERE phone=?').run('旧' + other, phone)
+    } finally {
+      db.close()
+    }
+    const board = await api(route, 'GET', token)
+    expect(board.entries[0].nickname).toBe('旧139****2222')
+    expect(board.myEntry.nickname).toBe(board.entries[0].nickname)
+    expect((await api('auth/me', 'GET', token)).nickname).toBe(board.myEntry.nickname)
+  })
+
+  it('keeps the personal rank outside the 50 visible entries', async () => {
+    const { token } = await login()
+    await post(token, 1, 1, 0)
+    for (let i = 0; i < 50; i++) await post((await login(String(13500000000 + i))).token, 2, 1, 0)
+    const board = await api(route, 'GET', token)
+    expect(board.entries).toHaveLength(50)
+    expect(board.totalPlayers).toBe(51)
+    expect(board.myEntry.rank).toBe(51)
+  })
+})
+
+it('round-trips pre-2.0 shop fixtures and new classic items, perks and fever through PUT', async () => {
+  const { token } = await login()
+  const s = createInitialState()
+  startNewGame(s)
+  s.biome = 'crystal_cavern'
+  s.levelEvent = 'diamond_rush'
+  s.perks = { combo_master: 2 }
+  s.combo = 2
+  s.maxCombo = 6
+  s.feverMeter = 75
+  s.feverRemaining = 3
+  s.items = [
+    makeItem('frozen_chest', 200, 300),
+    makeItem('mimic_chest', 300, 400),
+    makeItem('mythril', 400, 500),
+  ]
+  for (const snapshot of [...legacy, createSnapshotFromState(s, 3)]) {
+    const id = snapshot.slotId as 1 | 2 | 3
+    const { savedAt } = await api('saves/' + id, 'PUT', token, { snapshot })
+    const saved = (await api('saves', 'GET', token)).slots[id]
+    expect(saved).toEqual({ ...parseSnapshot(snapshot, id), savedAt })
+    if (id === 3) expect(saved).toEqual({ ...snapshot, savedAt })
+  }
 })
