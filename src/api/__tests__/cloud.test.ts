@@ -628,3 +628,36 @@ it('keeps classic personal level and ignores a late daily board from a previous 
   expect(document.getElementById('board-day')!.textContent).toBe('')
   second.dismiss()
 })
+
+it.each(['flush', 'fetch'])('restores the guest login button when the session expires during %s', async stage => {
+  document.body.innerHTML = accountDialogs
+  const { cloud } = signedIn()
+  const menu = accountMenu(cloud)
+  if (stage === 'flush') vi.spyOn(cloud, 'flush').mockImplementationOnce(async () => {
+    cloud.expireSession(auth.token)
+    return { ok: false }
+  })
+  const fetch = vi.fn(async () => stage === 'fetch'
+    ? new Response('{}', { status: 401 })
+    : ok({ entries: [], myEntry: null }))
+  vi.stubGlobal('fetch', fetch)
+  await menu.showBoard()
+  expect(cloud.auth).toBeNull()
+  expect(document.querySelector('#my-rank [data-action="account"]')?.textContent).toContain('登录')
+  menu.dismiss()
+})
+
+it('discards a personal rank if the token disappears during the leaderboard request', async () => {
+  document.body.innerHTML = accountDialogs
+  const { cloud } = signedIn()
+  const menu = accountMenu(cloud)
+  const fetch = vi.fn().mockImplementationOnce(async () => {
+    cloud.expireSession(auth.token)
+    return ok({ entries: [], myEntry: { rank: 7, bestLevel: 3, bestScore: 110 } })
+  }).mockResolvedValueOnce(ok({ entries: [], myEntry: null }))
+  vi.stubGlobal('fetch', fetch)
+  await menu.showBoard()
+  expect(document.querySelector('#my-rank [data-action="account"]')).toBeTruthy()
+  expect(document.querySelector('#my-rank')?.textContent).not.toContain('第 7 名')
+  menu.dismiss()
+})

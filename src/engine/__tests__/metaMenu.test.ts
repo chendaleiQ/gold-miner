@@ -2,9 +2,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { MINERS, MINER_ORDER, ULTIMATES } from '../../config/miners'
 import { ACHIEVEMENTS, ACHIEVEMENT_ORDER, defaultMeta } from '../achievements'
+import { svgIcon } from '../../ui/icons'
 import * as share from '../shareCard'
 import {
-  escapeHtml, renderAchievementsModalHtml, renderMinerPickerHtml, showAchievementToast, triggerShareCopy,
+  escapeHtml, renderAchievementsModalHtml, renderMinerPickerHtml, renderSelectedMinerBarHtml, showAchievementToast, triggerShareCopy,
 } from '../../metaMenu'
 
 afterEach(() => {
@@ -27,6 +28,17 @@ it('配置文案在标题属性和正文中均按纯文本显示', () => {
 })
 
 describe('miner picker', () => {
+  it('shows the selected miner and falls back to the veteran for locked selections', () => {
+    const meta = defaultMeta()
+    expect(renderSelectedMinerBarHtml('flash_miner', meta)).toContain(MINERS.veteran.name)
+    meta.unlockedMiners.push('flash_miner')
+    const root = render(renderSelectedMinerBarHtml('flash_miner', meta))
+    expect(root.querySelector('.miner-bar > svg.ui-icon')).toBeTruthy()
+    expect(root.querySelector('strong')?.textContent).toBe(MINERS.flash_miner.name)
+    expect(root.querySelector('.miner-tag')?.textContent).toBe(MINERS.flash_miner.perkTag)
+    expect(root.querySelector('button[data-action="open-miners"]')?.textContent).toBe('切换')
+  })
+
   it('selects only available miners and explains locked ones', () => {
     const meta = defaultMeta()
     meta.unlockedMiners.push('flash_miner')
@@ -38,7 +50,8 @@ describe('miner picker', () => {
     expect(cards[3].textContent).toContain(MINERS.flash_miner.perkTag)
     expect(cards[3].textContent).toContain(ULTIMATES.time_freeze.name)
     expect(cards[1].matches('.locked:disabled')).toBe(true)
-    expect(cards[1].textContent).toContain('🔒')
+    expect(cards[1].querySelector('.unlock-hint svg.lock-badge')).toBeTruthy()
+    expect(cards[3].querySelectorAll('svg.ui-icon')).toHaveLength(2)
     expect(cards[1].textContent).toContain(MINERS.demolitionist.unlockHint)
     expect(render(renderMinerPickerHtml('demolitionist', meta)).querySelector('[aria-pressed="true"]')).toBeNull()
   })
@@ -46,7 +59,8 @@ describe('miner picker', () => {
   it('renders unsafe configuration strings as literal text', () => {
     const unsafe = `<img src="x" onerror='run()'> &`
     vi.spyOn(MINERS, 'veteran', 'get').mockReturnValue({ ...MINERS.veteran, name: unsafe })
-    const root = render(renderMinerPickerHtml('veteran', defaultMeta()))
+    const root = render(renderMinerPickerHtml('veteran', defaultMeta()) + renderSelectedMinerBarHtml('veteran', defaultMeta()))
+    expect(root.querySelector('.miner-bar strong')?.textContent).toBe(unsafe)
     expect(root.querySelector('img')).toBeNull()
     expect(root.textContent).toContain(unsafe)
   })
@@ -63,6 +77,8 @@ it('renders five lifetime stats, four miners and eight ordered achievement rows'
   expect(root.querySelectorAll('.miner-chip.unlocked')).toHaveLength(1)
   const rows = root.querySelectorAll('.achievement-row')
   expect(rows).toHaveLength(8)
+  expect(root.querySelectorAll('.achievement-row svg.ui-icon')).toHaveLength(8)
+  expect(root.querySelectorAll('.miner-chip svg.ui-icon')).toHaveLength(4)
   ACHIEVEMENT_ORDER.forEach((id, i) => {
     expect(rows[i].textContent).toContain(ACHIEVEMENTS[id].name)
     expect(rows[i].textContent).toContain(i === 0 ? '已解锁' : '未解锁')
@@ -73,6 +89,7 @@ it('replaces toasts safely and removes each on its own deadline', () => {
   vi.useFakeTimers()
   const root = document.createElement('div')
   showAchievementToast(root, '<img>', '<script>', 200)
+  expect(root.querySelector('.meta-toast svg.ui-icon')).toBeTruthy()
   expect(root.querySelector('.meta-toast')?.textContent).toBe('<img><script>')
   expect(root.querySelector('img, script')).toBeNull()
   showAchievementToast(root, '成就', '爆破专家')
@@ -88,18 +105,21 @@ describe('share feedback', () => {
   function setup() {
     vi.useFakeTimers()
     const button = document.createElement('button')
-    button.textContent = '分享战绩'
+    button.innerHTML = svgIcon('share') + '分享战绩'
     const copy = vi.spyOn(share, 'copyTextToClipboard')
     return { button, copy }
   }
 
   it.each([true, false])('shows the result and restores the label (%s)', async result => {
     const { button, copy } = setup()
+    const originalIcon = button.firstChild
     copy.mockResolvedValue(result)
     expect(await triggerShareCopy(input, button)).toBe(result)
     expect(copy).toHaveBeenCalledWith(share.formatShareText(input))
     expect(button.textContent).toBe(result ? '已复制！发群约战' : '复制失败，请手动截图')
+    expect(button.querySelector('svg.ui-icon')).toBeTruthy()
     vi.advanceTimersByTime(2000)
+    expect(button.firstChild).toBe(originalIcon)
     expect(button.textContent).toBe('分享战绩')
   })
 

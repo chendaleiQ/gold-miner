@@ -1,13 +1,15 @@
+import { showDialog } from './ui/position'
+import { svgIcon } from './ui/icons'
 import { track } from './analytics'
 import { ApiError, fetchDailyLeaderboard, fetchLeaderboard } from './api/client'
 import type { CloudSync } from './api/cloud'
 
 export const accountDialogs = `
-  <dialog id="account" aria-labelledby="account-title">
-    <header><h2 id="account-title"></h2><button type="button" data-action="close-account">关闭</button></header>
-    <form novalidate>
+  <dialog class="game-dialog" id="account" aria-labelledby="account-title">
+    <header class="dialog-head"><h2 id="account-title"></h2><button type="button" class="dialog-close" aria-label="关闭" data-action="close-account">${svgIcon('close')}</button></header>
+    <form class="dialog-body account-form" novalidate>
       <label id="phone-field">手机号
-        <input name="phone" type="tel" autocomplete="tel-national" inputmode="numeric" maxlength="11" placeholder="请输入 11 位手机号" />
+        <input name="phone" type="password" autocomplete="tel-national" inputmode="numeric" maxlength="11" placeholder="请输入 11 位手机号" />
       </label>
       <p id="phone-info"></p>
       <label>矿工昵称 <span id="optional">（选填）</span>
@@ -15,26 +17,28 @@ export const accountDialogs = `
       </label>
       <p class="privacy">仅用于多设备云存档与排行榜，榜单不公开手机号。<br>当前不验证短信，知道号码的人也可登录。</p>
       <p id="account-error" role="alert"></p>
-      <button class="primary" type="submit"></button>
-      <button type="button" data-action="logout">退出登录</button>
+      <button class="primary btn-primary" type="submit"></button>
+      <button type="button" class="btn-ghost" data-action="logout">退出登录</button>
     </form>
   </dialog>
-  <dialog id="leaderboard" aria-labelledby="board-title">
-    <header><div><h2 id="board-title">排行榜</h2><small id="board-day"></small></div>
-      <button data-action="close-board">关闭</button>
-      <nav aria-label="选择排行榜">
-        <button data-action="board">🏆 全服总榜</button>
-        <button data-action="daily-board">📅 今日挑战榜</button>
+  <dialog class="game-dialog" id="leaderboard" aria-labelledby="board-title">
+    <header class="dialog-head"><div><h2 id="board-title">排行榜</h2><small id="board-day"></small></div>
+      <button class="dialog-close" aria-label="关闭" data-action="close-board">${svgIcon('close')}</button>
+      <nav class="lb-tabs" aria-label="选择排行榜">
+        <button data-action="board">${svgIcon('trophy')} 全服总榜</button>
+        <button data-action="daily-board">${svgIcon('clock')} 今日挑战榜</button>
       </nav>
     </header>
-    <div id="ranks" aria-live="polite"></div>
-    <div id="my-rank" class="save-footer"></div>
+    <div id="ranks" class="ranks" aria-live="polite"></div>
+    <div id="my-rank" class="save-footer dialog-foot" aria-live="polite"></div>
   </dialog>`
 
 // Cached profiles can predate server-side nickname masking.
 function displayName(value: string) {
   return value.normalize('NFKC').replace(/(\d{3})\d{4,}(\d{4})/g, '$1****$2')
 }
+
+const money = (score: number) => '$' + score.toLocaleString('en-US')
 
 // All menu instances share the same dialogs, including after a cloud session swap.
 let boardRequest = 0
@@ -53,12 +57,13 @@ export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
   boardRequest++
   accountRequest++
   let dailyBoard = false
+  let boardDay: string | undefined
 
   function updateLabels() {
     const auth = cloud.auth
     for (const el of document.querySelectorAll<HTMLElement>('.account-pill')) {
       if (!auth) {
-        el.textContent = '📱 登录云存档'
+        el.innerHTML = svgIcon('user') + ' 登录云存档'
         continue
       }
       const name = document.createElement('span')
@@ -66,7 +71,8 @@ export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
       const status = document.createElement('small')
       status.className = cloud.offline ? 'offline' : 'sync-status'
       status.textContent = cloud.offline ? '待同步' : '云同步'
-      el.replaceChildren('👤 ', name, status)
+      el.innerHTML = svgIcon('user')
+      el.append(name, status)
     }
   }
 
@@ -93,7 +99,11 @@ export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
     byId('phone-info').textContent = displayName(auth?.maskedPhone ?? '')
     nickname.value = displayName(auth?.nickname ?? '')
     submit.textContent = auth ? '保存昵称' : '登录并同步'
-    account.showModal()
+    showDialog(account)
+  }
+
+  nickname.oninput = () => {
+    if (/\d{11}/.test(nickname.value.normalize('NFKC'))) nickname.value = displayName(nickname.value)
   }
 
   form.onsubmit = async (event) => {
@@ -119,11 +129,11 @@ export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
       if (!isCurrent() || (loggingIn && !cloud.auth)) return
       closeAccount()
       if (loggingIn) onLogin?.()
-      if (board.open) void showBoard(dailyBoard)
+      if (board.open) void showBoard(dailyBoard, dailyBoard ? boardDay : undefined)
     } catch (e) {
       if (!isCurrent()) return
       if (!cloud.auth && phone.disabled) showAccount()
-      error.textContent = e instanceof ApiError ? e.message : '连接失败，请检查网络后重试'
+      error.textContent = e instanceof ApiError ? displayName(e.message) : '连接失败，请检查网络后重试'
     } finally {
       if (isCurrent()) submit.disabled = logout.disabled = false
     }
@@ -137,60 +147,62 @@ export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
     if (!board.open) boardRequest++
   }
 
-  async function showBoard(daily = false) {
+  async function showBoard(daily = false, day?: string): Promise<void> {
+    if (daily || !board.open) boardDay = day
     dailyBoard = daily
-    byId('board-title').innerHTML = daily ? '<small>今日挑战榜 · 同种子无尽冲榜</small>' : '排行榜'
+    byId('board-title').innerHTML = !daily ? '排行榜'
+      : day ? '<small>每日挑战榜</small>' : '<small>今日挑战榜 · 同种子无尽冲榜</small>'
     const date = byId('board-day')
     date.textContent = ''
-    for (const tab of board.querySelectorAll<HTMLButtonElement>('nav button'))
-      tab.setAttribute('aria-pressed', String((tab.dataset.action === 'daily-board') === daily))
+    for (const tab of board.querySelectorAll<HTMLButtonElement>('nav button')) {
+      const dailyTab = tab.dataset.action === 'daily-board'
+      tab.setAttribute('aria-pressed', String(dailyTab === daily))
+      if (dailyTab) tab.innerHTML = svgIcon('clock') + (boardDay ? ' 当日挑战榜' : ' 今日挑战榜')
+    }
     const request = ++boardRequest
     const ranks = byId('ranks')
     const footer = byId('my-rank')
     ranks.textContent = '正在加载排行榜…'
-    footer.innerHTML = cloud.auth
-      ? '正在查询我的排名…'
-      : '<button data-action="account">登录手机号上榜</button>'
+    const guest = '<button class="btn-primary" data-action="account">登录手机号上榜</button>'
+    let token = cloud.auth?.token
+    footer.innerHTML = token ? '正在查询我的排名…' : guest
     if (!board.open) {
-      board.showModal()
+      showDialog(board, day ? document.querySelector('#overlay [data-action="daily-result"]') : document.activeElement)
       track('leaderboard_open')
     }
     ranks.scrollTop = 0
     try {
       if (!daily) await cloud.flush()
       if (request !== boardRequest || !board.open) return
+      token = cloud.auth?.token
+      if (!token) footer.innerHTML = guest
       const data = daily
-        ? await fetchDailyLeaderboard(undefined, cloud.auth?.token)
-        : await fetchLeaderboard(cloud.auth?.token)
+        ? await fetchDailyLeaderboard(day, token)
+        : await fetchLeaderboard(token)
       if (request !== boardRequest || !board.open) return
-      if ('day' in data) date.textContent = data.day + ' · 北京时间'
+      if (cloud.auth?.token !== token) return showBoard(daily, day)
+      if ('day' in data && typeof data.day === 'string')
+        date.textContent = displayName(data.day) + ' · 北京时间'
       ranks.textContent = data.entries.length ? '' : '还没有成绩，来挖第一块金子吧！'
       for (const entry of data.entries) {
         const row = document.createElement('div')
         row.className = entry.isMe ? 'rank mine' : 'rank'
-        const medal = ['🥇', '🥈', '🥉'][entry.rank - 1]
-        const fields = [
-          medal ?? entry.rank,
-          displayName(entry.nickname),
-          daily ? `抵达第 ${entry.bestLevel} 关` : `第 ${entry.bestLevel} 关`,
-          '$' + entry.bestScore,
-        ]
-        for (const text of fields) {
+        const medal = (['medal1', 'medal2', 'medal3'] as const)[entry.rank - 1]
+        const position = document.createElement('span')
+        if (medal) position.innerHTML = svgIcon(medal, 'ui-icon-lg')
+        else position.textContent = String(entry.rank)
+        position.setAttribute('aria-label', `第 ${entry.rank} 名`)
+        row.append(position)
+        for (const text of [displayName(entry.nickname), `第 ${entry.bestLevel} 关`, money(entry.bestScore)]) {
           const span = document.createElement('span')
-          span.textContent = String(text)
+          span.textContent = text
           row.append(span)
-        }
-        if (daily) {
-          const label = document.createElement('small')
-          label.textContent = '最高分'
-          row.lastElementChild!.prepend(label, document.createElement('br'))
         }
         if (entry.isMe) {
           const badge = document.createElement('strong')
           badge.textContent = '我'
           row.children[1].prepend(badge)
         }
-        row.firstElementChild!.setAttribute('aria-label', '第 ' + entry.rank + ' 名')
         ranks.append(row)
       }
       const me = data.myEntry
@@ -199,18 +211,19 @@ export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
           footer.replaceChildren(
             `我 · 第 ${me.rank} 名`,
             document.createElement('br'),
-            `最高分 $${me.bestScore} · 抵达第 ${me.bestLevel} 关`,
+            `最高分 ${money(me.bestScore)} · 抵达第 ${me.bestLevel} 关`,
           )
         } else {
           footer.textContent = me
-            ? `我 · 第 ${me.rank} 名　最高 $${me.bestScore} · 第 ${me.bestLevel} 关`
+            ? `我 · 第 ${me.rank} 名　最高 ${money(me.bestScore)} · 第 ${me.bestLevel} 关`
             : '我 · 暂未上榜'
         }
       }
-    } catch {
+    } catch (error) {
       if (request !== boardRequest || !board.open) return
-      ranks.innerHTML = `<p>暂时无法加载排行榜</p><button data-action="${daily ? 'daily-board' : 'board'}">重试</button>`
-      if (cloud.auth) footer.textContent = '我的排名暂不可用'
+      if (token && error instanceof ApiError && error.status === 401) cloud.expireSession(token)
+      ranks.innerHTML = `<p>暂时无法加载排行榜</p><button class="btn-secondary" data-action="${daily ? 'daily-board' : 'board'}">重试</button>`
+      footer.innerHTML = cloud.auth ? '我的排名暂不可用' : guest
     }
   }
 
@@ -242,7 +255,7 @@ export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
             .catch((e) => {
               if (!isCurrent()) return
               if (!cloud.auth) showAccount()
-              error.textContent = e.message
+              error.textContent = displayName(String(e.message))
             })
             .finally(() => {
               if (isCurrent()) submit.disabled = logout.disabled = false
@@ -251,7 +264,7 @@ export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
         }
         case 'board':
         case 'daily-board':
-          void showBoard(action === 'daily-board')
+          void showBoard(action === 'daily-board', action === 'daily-board' && board.open ? boardDay : undefined)
           break
         case 'close-board':
           closeBoard()

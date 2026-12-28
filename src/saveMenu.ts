@@ -1,3 +1,4 @@
+import { svgIcon, type IconName } from './ui/icons'
 import {
   SLOT_IDS,
   getMostRecentSlot,
@@ -26,12 +27,12 @@ export function preferredSlot(store: SaveStore) {
   return (store.activeSlotId && store.slots[store.activeSlotId]) || getMostRecentSlot(store)
 }
 
-export function titleActions(store: SaveStore, playIcon: string) {
+export function titleActions(store: SaveStore) {
   const slot = preferredSlot(store)
-  if (!slot) return `<button class="primary start" data-action="start">${playIcon}开始挖矿</button>`
+  if (!slot) return `<button class="primary start" data-action="start">${svgIcon('play')}开始挖矿</button>`
   const count = SLOT_IDS.filter((id) => store.slots[id]).length
   return `<div class="title-actions">
-    <button class="primary" data-action="continue">${playIcon}继续游戏
+    <button class="primary" data-action="continue">${svgIcon('play')}继续游戏
       <small>存档 ${slot.slotId}（第 ${slot.level} 关 · ${money(slot.score)}）</small>
     </button>
     <button data-action="saves">存档管理 (${count}/3)</button>
@@ -61,29 +62,32 @@ export function slotCards(store: SaveStore, mode: MenuMode, pending: string) {
   return SLOT_IDS.map((id) => {
     const slot = store.slots[id]
     const current = id === store.activeSlotId
-    const action = (op: string, label: string, confirm = '') => {
-      const key = op + id
-      return `<button data-slot="${id}" data-op="${op}" class="${pending === key ? 'confirm' : ''}">${pending === key ? confirm : label}</button>`
+    const action = (op: string, icon: IconName, label: string, confirm = '') => {
+      const armed = pending === op + id
+      const style = armed ? 'confirm btn-danger' : op === 'delete' ? 'btn-ghost' : 'btn-secondary'
+      return `<button data-slot="${id}" data-op="${op}" class="${style}">${svgIcon(armed ? 'check' : icon, 'ui-icon-sm')}${armed ? confirm : label}</button>`
     }
     const details = slot
       ? `
-      <div class="slot-score">第 ${slot.level} 关 · ${money(slot.score)} / ${money(slot.targetScore)} <span>💣 ×${slot.dynamiteCount}</span></div>
-      <div class="slot-stats"><span>${status(slot)}</span> ${boostTags(slot.upgrades)}</div>`
+      <div class="slot-score num">第 ${slot.level} 关 · ${money(slot.score)} / ${money(slot.targetScore)} <span>${svgIcon('dynamite', 'ui-icon-sm')} ×${slot.dynamiteCount}</span></div>
+      <div class="slot-stats"><span class="num">${status(slot)}</span> ${boostTags(slot.upgrades)}</div>`
       : ''
     const actions =
       mode === 'overwrite'
-        ? action('new', '在此开始新游戏', '确认覆盖？')
+        ? action('new', 'restart', '在此开始新游戏', '确认覆盖？')
         : [
-            slot ? action('load', '读取') : '',
+            slot ? action('load', 'play', '读取') : '',
             mode === 'checkpoint'
-              ? action('save', slot ? '覆盖保存' : '存入此位', '确认覆盖？')
+              ? action('save', slot ? 'restart' : 'save', slot ? '覆盖保存' : '存入此位', '确认覆盖？')
               : '',
-            slot ? action('delete', '删除', '确认删除？') : '',
+            slot ? action('delete', 'trash', '删除', '确认删除？') : '',
           ].join('')
-    return `<article class="slot-card${current ? ' current' : ''}" data-id="${id}">
+    const confirming = ['new', 'save', 'delete'].some(op => pending === op + id)
+    const warning = confirming ? '<span role="alert">再次点击确认，操作不可撤销</span>' : ''
+    return `<article class="slot-card${slot ? '' : ' empty'}${current ? ' current' : ''}" data-id="${id}">
       <div class="slot-heading">存档 ${id} ${current ? '<span>当前</span>' : ''}
-        <small>${slot ? saveTime(slot.savedAt) : '空存档位'}</small></div>
-      ${details}${actions ? `<div class="slot-actions">${actions}</div>` : ''}
+        <small class="num">${slot ? saveTime(slot.savedAt) : '空存档位'}</small></div>
+      ${details}${actions ? `<div class="slot-actions${confirming ? ' slot-confirm' : ''}">${warning}${actions}</div>` : ''}
     </article>`
   }).join('')
 }

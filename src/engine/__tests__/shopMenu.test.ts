@@ -56,6 +56,13 @@ it('saves each shop action, queues the synergy toast once and isolates daily rer
   const slot = () => loadSaveStore().slots[1]!
   click('continue')
   expect(document.querySelector('.shop-perk-card .awaken-tag')?.textContent).toContain('电磁风暴')
+  const body = document.querySelector('.shop-body')!
+  body.scrollTop = 110
+  click('toggle-build')
+  expect(body.scrollTop).toBe(0)
+  expect(button('.build-drawer').hidden).toBe(false)
+  click('toggle-build')
+  expect(body.scrollTop).toBe(110)
   click('buy-shop-perk')
   expect(slot()).toMatchObject({ score: 9050, perks: { magnet_claw: 1 }, shopPerkOffer: { bought: true } })
   expect(button('.shop-perk-buy').disabled).toBe(true)

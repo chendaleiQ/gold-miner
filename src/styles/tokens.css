@@ -1,0 +1,115 @@
+:root {
+  --bg-void: #140c16;
+  --surface-1: #231526;
+  --surface-2: #2f1c32;
+  --surface-card: #362038;
+  --rim-wood: #6e3d32;
+  --rim-gold: #e8a745;
+  --text-cream: #fff3d6;
+  --text-muted: #d7bfa7;
+  --gold: #ffda60;
+  --mint: #98ffe1;
+  --danger: #ff6b6b;
+  --font-num: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+  color: var(--text-cream);
+  background: var(--bg-void);
+  color-scheme: dark;
+}
+:root, #game[data-biome="gold_valley"] {
+  --accent: #ffb94f;
+  --accent-deep: #9b4731;
+  --accent-glow: rgba(255,185,79,.32);
+}
+#game[data-biome="crystal_cavern"] {
+  --accent: #d2a1ff;
+  --accent-deep: #565196;
+  --accent-glow: rgba(210,161,255,.32);
+}
+#game[data-biome="frost_tomb"] {
+  --accent: #99f5ff;
+  --accent-deep: #4186a4;
+  --accent-glow: rgba(153,245,255,.32);
+}
+#game[data-biome="lava_core"] {
+  --accent: #ff6933;
+  --accent-deep: #862f2c;
+  --accent-glow: rgba(255,105,51,.34);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, h3, p { margin: 0; }
+body, button, input, a {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+:focus-visible { outline: 3px solid var(--mint); outline-offset: 2px; }
+[hidden] { display: none !important; }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.ui-icon { width: 20px; height: 20px; flex-shrink: 0; vertical-align: middle; }
+.ui-icon-sm { width: 16px; height: 16px; }
+.ui-icon-lg { width: 24px; height: 24px; }
+.ui-icon-xl { width: 32px; height: 32px; }
+
+:is(.btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .icon-btn) {
+  --face: var(--surface-card);
+  --edge: var(--rim-wood);
+  --lip: #120a15;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 15px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: linear-gradient(#ffffff12, transparent 60%), var(--face);
+  color: var(--text-cream);
+  box-shadow: inset 0 1px #ffffff30, 0 4px var(--lip), 0 5px 7px #0004;
+  font-weight: 750;
+  line-height: 1.25;
+  text-decoration: none;
+  transition: transform .1s, box-shadow .1s, filter .15s;
+}
+.icon-btn { width: 44px; min-width: 44px; padding: 0; }
+.btn-secondary { --edge: var(--accent-deep); color: var(--accent); }
+.btn-ghost { --face: #140c1655; --edge: #fff3d628; --lip: #140c1670; }
+.btn-primary {
+  --face: var(--accent);
+  --edge: #fff3d699;
+  --lip: var(--accent-deep);
+  color: var(--bg-void);
+}
+.btn-danger { --face: var(--danger); --edge: #ffac99; --lip: #842f41; color: var(--bg-void); }
+@media (hover: hover) {
+  :is(.btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .icon-btn):enabled:hover {
+    filter: brightness(1.12);
+  }
+}
+:is(.btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .icon-btn):active:not(:disabled, [aria-disabled="true"]) {
+  transform: translateY(3px);
+  box-shadow: inset 0 2px 4px #0003, 0 1px var(--lip);
+}
+:is(.btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .icon-btn):is(:disabled, [aria-disabled="true"]) {
+  opacity: .55;
+  filter: saturate(.35);
+  cursor: not-allowed;
+}
+
+@keyframes pulse-glow { 50% { box-shadow: 0 0 18px var(--accent-glow); } }
+@keyframes toast-in { from { opacity: 0; translate: 0 10px; } }
+@keyframes banner-pop { from { opacity: 0; scale: .88; } 70% { scale: 1.035; } }
+@keyframes fever-flow { to { background-position: 200% 50%; } }
+@keyframes panel-in { from { opacity: 0; translate: 0 8px; scale: .975; } }
+@keyframes jammer-pulse { 50% { opacity: .65; filter: brightness(1.4); } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
+import * as metaMenu from '../../metaMenu'
 import { writeAuth } from '../../api/client'
 import { makeItem } from '../../config/items'
 import { LANDSCAPE } from '../../config/world'
@@ -39,11 +40,13 @@ it('每日续玩隔离未完成的经典同步，抓取和计分即存，过关�
   const fetch = vi.fn((url: string, init: RequestInit) => {
     if (url === './api/saves') return new Promise<Response>((resolve) => (resolvePull = resolve))
     if (url === './api/auth/me') return Promise.resolve(Response.json({ nickname: '矿工' }))
+    if (url === './api/daily-leaderboard?day=' + day)
+      return Promise.resolve(Response.json({ day, entries: [], myEntry: null }))
     if (url !== './api/daily-leaderboard/submit') throw Error(url)
     submissions.push(JSON.parse(String(init.body)))
     if (submissions.length === 1)
       return new Promise<Response>((resolve) => (resolveClear = resolve))
-    return Promise.resolve(Response.json({ rank: 2 }))
+    return Promise.resolve(Response.json({ day, rank: 2 }))
   })
   vi.stubGlobal('fetch', fetch)
   let frame!: FrameRequestCallback
@@ -83,10 +86,19 @@ it('每日续玩隔离未完成的经典同步，抓取和计分即存，过关�
   expect(localStorage.getItem(DAILY_RESUME_KEY)).toBeNull()
   expect(submissions).toEqual([5, 6].map((level) => ({ day, level, score, maxCombo: 1 })))
   await vi.waitFor(() => expect(document.body.textContent).toContain('今日排名 · 第 2 名'))
-  resolveClear(Response.json({ rank: 9 }))
+  resolveClear(Response.json({ day, rank: 9 }))
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(document.body.textContent).toContain('今日排名 · 第 2 名')
   expect(fetch).toHaveBeenCalledTimes(4)
+  const share = vi.spyOn(metaMenu, 'triggerShareCopy').mockResolvedValue(true)
+  click('[data-action="share"]')
+  expect(share.mock.calls[0][0].rank).toBe(2)
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 86400000)
+  advance(1)
+  click('[data-action="share"]')
+  expect(share.mock.calls[1][0].rank).toBe(0)
+  click('[data-action="daily-result"]')
+  expect(fetch.mock.lastCall?.[0]).toBe('./api/daily-leaderboard?day=' + day)
   for (const spy of [reads, writes, removals])
     expect(spy.mock.calls.some(([key]) => key === SAVE_KEY)).toBe(false)
 })
