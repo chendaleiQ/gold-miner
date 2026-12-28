@@ -1,204 +1,120 @@
-/* Leave a window of warm mine light between the title and the controls. */
 #cover {
+  --cover-shade: color-mix(in srgb, var(--bg-void) 93%, transparent);
+  --cover-clear: color-mix(in srgb, var(--bg-void) 9%, transparent);
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(18px, 5dvh, 50px);
-  padding: 14px clamp(12px, 4vw, 28px) 6dvh;
+  gap: clamp(8px, 4dvh, 48px);
+  padding: 12px clamp(14px, 5vw, 32px) 3dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
   text-align: center;
-  background:
-    radial-gradient(ellipse at 50% 30%, var(--accent-glow), transparent 56%),
-    linear-gradient(#140c1685, #23152640 36%, #140c16b8 73%, #140c16ed);
+  background: linear-gradient(
+    var(--scrim), color-mix(in srgb, var(--bg-void) 44%, transparent) 26%,
+    var(--cover-clear) 47%, var(--cover-shade) 76%
+  );
 }
-#cover button { min-height: 44px; min-width: 44px; }
-.title-tools {
+.title-tools, .miner-bar, .daily-card, .daily-actions, .record {
   display: flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
 }
-.title-tools button, .record, .miner-bar {
-  border: 1px solid color-mix(in srgb, var(--rim-gold) 58%, var(--rim-wood));
-  background: linear-gradient(#362038f2, #231526ec);
-  color: var(--text-cream);
-  box-shadow: inset 0 1px #fff2, 0 3px 0 #140c1680;
-}
+.title-tools { width: 100%; gap: 2px; }
 .title-tools .account-pill {
   margin-right: auto;
-  max-width: 58%;
-  border-radius: 24px;
-  padding-inline: 14px;
+  max-width: 60%;
+  padding-inline: 4px;
+  font-size: 14px;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
-.title-tools .account-pill > span { overflow: hidden; text-overflow: ellipsis; }
-.title-tools .icon-btn { color: var(--gold); border-radius: 14px; }
-
+.account-pill > span { overflow: hidden; text-overflow: ellipsis; }
 .hero {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  margin-top: auto;
+  flex: 1 0 auto;
 }
-#cover > :last-child { margin-bottom: auto; }
 .hero h1 {
-  margin: 0;
-  font-size: clamp(44px, 15.5vw, 84px);
-  line-height: 1.42;
-  font-weight: 1000;
-  letter-spacing: .035em;
+  font-size: clamp(40px, 14vw, 76px);
+  line-height: 1.45;
+  letter-spacing: .04em;
   color: var(--gold);
-  -webkit-text-stroke: .045em var(--rim-wood);
-  paint-order: stroke fill;
-  text-shadow: 0 -.025em var(--text-cream), 0 .06em var(--rim-gold),
-    0 .105em var(--rim-wood), 0 .14em var(--bg-void), 0 .18em .22em #140c16ba;
-  transform: rotate(-3deg);
 }
-.ver-badge {
-  display: inline-block;
-  padding: 2px 7px;
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 800;
-  line-height: 1.4;
-  letter-spacing: .05em;
-  color: var(--bg-void);
-  background: var(--accent);
-  text-shadow: none;
-  -webkit-text-stroke: 0;
-  vertical-align: middle;
-}
-.record {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  margin: 6px 0 0;
-  padding: 6px 14px;
-  border-radius: 99px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-}
-.record :is(svg, b) { color: var(--gold); font-size: 16px; }
-
+.record { font-size: 14px; font-variant-numeric: tabular-nums; }
+.record .ui-icon { width: 16px; height: 16px; }
 .play-options {
   display: grid;
-  width: min(100%, 396px);
-  gap: 14px;
+  width: min(100%, 372px);
+  gap: 12px;
+  margin-top: auto;
 }
-.hero > .play-options { margin-top: clamp(14px, 5dvh, 64px); }
-.miner-bar {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 8px;
-  min-height: 54px;
-  padding: 4px 5px 4px 12px;
-  border-radius: 18px;
-  font-size: 15px;
-  white-space: nowrap;
-}
-.miner-bar > .ui-icon { width: 28px; height: 28px; flex: none; color: var(--accent); }
-.miner-bar :is(small, .miner-tag) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
-  color: var(--mint);
-}
-.miner-bar button { flex: none; margin-left: auto; padding-inline: 12px; font-size: 14px; }
-
-#title-actions, .title-actions {
+.title-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-#title-actions :is(.title-actions, .btn-primary, [data-action="continue"]),
-#title-actions > :only-child { grid-column: 1 / -1; }
-#title-actions :is(.btn-primary, [data-action="continue"], .start) {
-  min-height: 62px;
-  color: var(--bg-void);
-  background: linear-gradient(#ffeb96, var(--gold) 48%, var(--rim-gold));
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  padding: 9px 14px;
-  border-radius: 18px;
-  font-size: 23px;
-  font-weight: 950;
-  letter-spacing: .045em;
-  box-shadow: inset 0 2px 0 #fff8, 0 4px 0 var(--rim-wood), 0 6px 22px var(--accent-glow);
-}
-#title-actions small { flex-basis: 100%; font-size: 12px; font-weight: 700; letter-spacing: 0; }
-#title-actions .btn-secondary { padding-inline: 6px; font-size: 14px; }
-
-/* A date and miner identify the daily run even before the first attempt. */
-.daily-card {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--rim-gold);
-  border-left: 4px solid var(--accent);
-  border-radius: 18px;
-  background: linear-gradient(115deg, var(--accent-glow), transparent 72%), var(--surface-1);
-  box-shadow: inset 0 1px #fff2, 0 4px 12px #0004;
-  text-align: left;
 }
-.daily-info { flex: 1 1 145px; min-width: 0; }
-.daily-card :is(strong, #daily-label) { font-size: 17px; font-weight: 900; color: var(--gold); }
-.daily-card :is(time, .daily-date, #daily-miner) {
-  display: inline-block;
-  margin-block: 2px;
-  padding: 3px 7px;
-  border-radius: 8px;
-  font-size: 12px;
-  background: #140c1699;
-  color: var(--text-cream);
+#title-actions .btn-primary {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-height: 54px;
+  font-size: 20px;
+  letter-spacing: .04em;
 }
-.daily-card #daily-miner { color: var(--mint); }
-.daily-actions { display: flex; flex: 1 0 auto; gap: 8px; }
-.daily-start { flex: 1; padding-inline: 12px; }
-.daily-card [data-action="daily-restart"] { flex: none; color: var(--text-muted); }
-.daily-card .confirm { color: var(--danger); border-color: currentColor; }
+#title-actions .btn-secondary { font-size: 14px; }
+.daily-card, .miner-bar { text-align: left; padding: 4px 2px; }
+.daily-info { flex: 1; font-size: 15px; }
+.daily-info :is(time, span), .miner-tag { color: var(--text-muted); font-size: 12px; }
+#daily-miner { display: inline-block; white-space: nowrap; }
+#daily-miner .ui-icon { width: 14px; height: 14px; }
+.daily-actions { gap: 4px; font-size: 14px; }
+.daily-start { padding-inline: 12px; }
+.daily-card .confirm { color: var(--danger); }
+.miner-bar {
+  padding-top: 8px;
+  border-top: var(--border-size-1) solid var(--border-subtle);
+  white-space: nowrap;
+  font-size: 14px;
+}
+.miner-tag { overflow: hidden; text-overflow: ellipsis; }
+.miner-bar button { margin-left: auto; color: var(--accent); min-width: 44px; }
 
-@media (max-width: 380px), (max-height: 640px) {
-  #cover { gap: 14px; padding: 8px 10px 14px; }
-  .hero { gap: 6px; }
-  .hero h1 { font-size: clamp(40px, 14vw, 54px); }
-  .hero > .play-options { margin-top: 10px; }
-  .play-options, .daily-card { gap: 8px; }
-  .miner-bar { gap: 5px; padding-left: 7px; font-size: 14px; }
-  #title-actions .btn-primary { min-height: 54px; font-size: 20px; }
-  .daily-card { padding: 8px; }
+[data-world="portrait"].is-title canvas {
+  mask-image: linear-gradient(transparent, currentColor 10%, currentColor 80%, transparent);
 }
+/* Keep the action column clear of the miner on the right. */
+[data-world="landscape"] #cover {
+  padding-inline: 5%;
+  background: linear-gradient(100deg, var(--cover-shade) 5%, var(--scrim) 40%, var(--cover-clear) 75%);
+}
+[data-world="landscape"] .hero {
+  width: min(50%, 400px);
+  margin-block: auto;
+  align-self: flex-start;
+  flex: none;
+}
+[data-world="landscape"] .hero h1 { font-size: clamp(28px, min(7vw, 11dvh), 76px); }
+[data-world="landscape"] .play-options { margin-top: 24px; }
 
-/* Put the controls beside the title on wide stages, including rotated phones. */
-#game.is-title[data-world="landscape"] #cover {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) min(58%, 396px);
-  grid-template-rows: auto 1fr auto 1fr;
-  justify-items: center;
-  gap: 8px 12px;
-  padding-inline: 3%;
-}
-[data-world="landscape"] .title-tools { grid-column: 1 / -1; }
-[data-world="landscape"] .hero { display: contents; }
-[data-world="landscape"] .hero h1 {
-  grid-area: 2 / 1;
-  align-self: end;
-  font-size: clamp(30px, min(7.4vw, 11dvh), 84px);
-}
-[data-world="landscape"] .hero > .ver-badge { grid-area: 3 / 1; }
-[data-world="landscape"] .record { grid-area: 4 / 1; align-self: start; }
-[data-world="landscape"] #cover .play-options { grid-area: 2 / 2 / 5; margin-block: 0; }
-
-@media (min-width: 720px) {
-  [data-world="landscape"] .play-options { justify-self: start; }
-  .miner-bar { padding-left: 14px; }
+@media (max-height: 519px) {
+  [data-world="landscape"] #cover { padding: 4px 12px; gap: 4px; }
+  [data-world="landscape"] .hero {
+    width: min(56%, 340px);
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 4px;
+    text-align: left;
+  }
+  [data-world="landscape"] .hero h1 { font-size: 28px; }
+  .record { font-size: 12px; gap: 4px; }
+  [data-world="landscape"] .play-options { grid-column: 1 / -1; gap: 4px; margin: 0; }
+  .title-actions { gap: 4px; }
+  .miner-bar, .daily-card { padding-block: 0; }
+  #title-actions .btn-primary { min-height: 44px; font-size: 18px; }
+  .daily-info { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; align-items: center; }
+  .daily-info br { display: none; }
+  #today { grid-area: 2 / 1 / 3 / -1; }
 }

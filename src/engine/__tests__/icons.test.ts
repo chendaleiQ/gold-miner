@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { icons } from 'lucide'
 import { describe, expect, it } from 'vitest'
 import { LEVEL_EVENTS } from '../../config/biomes'
 import { BOSSES, RELICS } from '../../config/bosses'
@@ -22,6 +23,9 @@ const names = [
   'vip', 'crit', 'vault', 'gear', 'restart', 'home',
 ] as const satisfies readonly IconName[]
 
+// The complete catalogue stays in tests. Production imports only the nodes it uses.
+const lucideShapes = new Set(Object.values(icons).map(node => JSON.stringify(node)))
+
 function validate(markup: string) {
   expect(markup).toMatch(/^<svg .*viewBox="0 0 24 24".*aria-hidden="true".+<\/svg>$/)
   expect(markup).not.toMatch(/[\p{Extended_Pictographic}\p{Emoji_Presentation}\uFE0F\u20E3]/u)
@@ -30,14 +34,26 @@ function validate(markup: string) {
   expect(wrapper.childElementCount).toBe(1)
   const svg = wrapper.querySelector('svg.ui-icon[focusable="false"]')!
   expect(svg.namespaceURI).toBe('http://www.w3.org/2000/svg')
-  expect(svg.querySelector('path')?.getAttribute('d')).toMatch(/^M/i)
+  expect(svg.getAttribute('aria-hidden')).toBe('true')
+  expect(svg.getAttribute('width')).toBe('24')
+  expect(svg.getAttribute('height')).toBe('24')
+  expect(svg.getAttribute('fill')).toBe('none')
+  expect(svg.getAttribute('stroke')).toBe('currentColor')
+  expect(svg.getAttribute('stroke-width')).toBe('1.85')
+  expect(svg.getAttribute('stroke-linecap')).toBe('round')
+  expect(svg.getAttribute('stroke-linejoin')).toBe('round')
+  expect(svg.childElementCount).toBeGreaterThan(0)
+  const shapes = Array.from(svg.children, child => [
+    child.localName, Object.fromEntries(Array.from(child.attributes, a => [a.name, a.value])),
+  ])
+  expect(lucideShapes.has(JSON.stringify(shapes))).toBe(true)
 }
 
 describe('inline UI icons', () => {
   it('covers the full icon union', () => {
     const missing: Record<Exclude<IconName, typeof names[number]>, never> = {}
     expect(missing).toEqual({})
-    expect(new Set(names).size).toBe(60)
+    expect(new Set(names.map(name => svgIcon(name))).size).toBe(60)
   })
   it.each(names)('%s renders an accessible decorative SVG', name => validate(svgIcon(name)))
   it('only accepts plain class tokens', () => {
@@ -47,7 +63,10 @@ describe('inline UI icons', () => {
   })
 })
 
+const allDomainIcons: string[] = []
+
 function domain<T extends string>(label: string, ids: T[], count: number, icon: (id: T) => string) {
+  allDomainIcons.push(...ids.map(icon))
   describe(label, () => {
     it('covers every configured ID', () => expect(new Set(ids).size).toBe(count))
     for (const id of ids) it(id, () => validate(icon(id)))
@@ -67,3 +86,7 @@ domain('relics', keys(RELICS), 3, relicIcon)
 domain('contracts', keys(CONTRACTS), 4, contractIcon)
 domain('synergies', keys(SYNERGIES), 4, synergyIcon)
 domain('bosses', keys(BOSSES), 2, bossIcon)
+
+it('distinguishes all 56 game choices across the nine groups', () => {
+  expect(new Set(allDomainIcons).size).toBe(56)
+})

@@ -104,6 +104,8 @@ const phaseClass: Record<GamePhase, string> = {
 const closeButton = (action: string) =>
   `<button class="dialog-close" aria-label="关闭" data-action="${action}">${svgIcon('close')}</button>`
 
+// Radix scopes the dark scales used by the UI and currentColor icons to .dark.
+document.documentElement.classList.add('dark')
 app.innerHTML = `
   <section id="game" data-world="${state.world.orientation}" data-biome="gold_valley" class="title is-title" aria-label="黄金矿工">
     <header id="hud">
@@ -123,30 +125,28 @@ app.innerHTML = `
         <button class="icon-btn" data-action="sound" id="sound"></button>
       </div>
     </header>
+    <div id="mine-status"><span id="biome"></span><span id="combo" hidden></span></div>
     <div class="stage">
       <canvas aria-label="矿场，轻点出钩"></canvas>
       <div class="stage-hud">
-        <div id="mine-status"><span id="biome"></span><span id="combo" hidden></span></div>
         <div class="boss-bar" hidden></div>
         <div id="goal-banner" role="status" hidden>${svgIcon('check')} 已达标！继续淘金冲高分！</div>
       </div>
       <div id="tug" hidden>${svgIcon('chest')} 狂点矿场拔河！</div>
       <div id="cover">
         <nav class="title-tools">
-          <button class="account-pill btn" data-action="account"></button>
+          <button class="account-pill btn-ghost" data-action="account"></button>
           <button class="icon-btn" data-action="board" aria-label="排行榜" title="排行榜">${svgIcon('trophy')}</button>
           <button class="icon-btn" data-action="achievements" aria-label="矿工成就" title="成就">${svgIcon('crown')}</button>
         </nav>
         <div class="hero">
           <h1>黄金矿工</h1>
-          <span class="ver-badge">2.6 肉鸽觉醒</span>
           <p class="record">${svgIcon('trophy')}最高纪录 <b id="record" class="num"></b></p>
           <div class="play-options">
-            <div id="miners"></div>
             <div id="title-actions"></div>
             <section class="daily-card">
               <div class="daily-info">
-                <strong id="daily-label">每日挑战</strong><br>
+                <strong id="daily-label">今日挑战</strong><br>
                 <time id="today"></time>
                 <span id="daily-miner"></span>
               </div>
@@ -155,6 +155,7 @@ app.innerHTML = `
                 <button class="icon-btn" data-action="daily-restart" aria-label="从第 1 关重开" title="从第 1 关重开" hidden>${svgIcon('restart')}</button>
               </div>
             </section>
+            <div id="miners"></div>
           </div>
         </div>
       </div>
@@ -167,11 +168,11 @@ app.innerHTML = `
         <div class="synergy-strip" hidden></div>
       </div>
       <div class="dock-actions">
-        <button class="btn-ultimate" data-action="ultimate" disabled>
-          <span class="ultimate-fill"></span><span id="ultimate-label"></span><kbd>Q</kbd>
+        <button class="btn-ultimate btn" data-action="ultimate" disabled>
+          <span class="ultimate-fill"></span><span id="ultimate-label"></span>
         </button>
         <button class="btn-bomb btn" data-action="bomb" id="bomb" title="销毁回收中的物品（E）">
-          ${svgIcon('dynamite')} 炸药 <b id="stock"></b><kbd>E</kbd>
+          ${svgIcon('dynamite')} 炸药 <b id="stock"></b>
         </button>
       </div>
     </div>
@@ -197,6 +198,19 @@ app.innerHTML = `
 
 const canvas = document.querySelector('canvas')!
 const renderer = new CanvasRenderer(canvas, state.world)
+const stage = app.querySelector<HTMLElement>('.stage')!
+
+// Only size the displayed canvas. The renderer owns the high-DPI backing buffers.
+function syncCanvasBox() {
+  const { width, height } = state.world
+  const scale = Math.min(stage.clientWidth / width, stage.clientHeight / height)
+  canvas.style.width = `${(width * scale).toFixed(2)}px`
+  canvas.style.height = `${(height * scale).toFixed(2)}px`
+}
+
+syncCanvasBox()
+new ResizeObserver(syncCanvasBox).observe(stage)
+
 const overlay = byId('overlay')
 const game = byId('game')
 const menu = byId('save-menu') as HTMLDialogElement
@@ -224,7 +238,7 @@ const restart = restartConfirmation((armed) => {
     button.setAttribute('aria-label', label)
     button.setAttribute('title', label)
     button.innerHTML = svgIcon(armed ? 'check' : 'restart')
-    byId('daily-label').textContent = armed ? label : '每日挑战'
+    byId('daily-label').textContent = armed ? label : '今日挑战'
   } else {
     const label = state.mode === 'daily' ? '重开今日挑战' : '重新开始'
     button.innerHTML = svgIcon(armed ? 'check' : 'restart') + (armed ? '确认重开？' : label)
@@ -289,8 +303,16 @@ function renderCover(date: string) {
   app.querySelector<HTMLButtonElement>('[data-action="daily-restart"]')!.hidden = !resume
   const actions = byId('title-actions')
   actions.innerHTML = titleActions(store)
-  for (const button of actions.querySelectorAll('button'))
+  const slot = preferredSlot(store)
+  for (const button of actions.querySelectorAll('button')) {
     button.classList.add(button.classList.contains('primary') ? 'btn-primary' : 'btn-secondary')
+    if (!slot) continue
+    if (button.dataset.action === 'continue') {
+      button.title = `存档 ${slot.slotId} · $${slot.score}`
+      button.innerHTML = svgIcon('play') + `继续 · 第 ${slot.level} 关`
+    } else if (button.dataset.action === 'start') button.textContent = '新开一局'
+    else if (button.dataset.action === 'saves') button.textContent = '存档'
+  }
 }
 
 function mineLabel() {
@@ -707,7 +729,7 @@ function refresh() {
     mineStatus.insertAdjacentHTML('beforeend', renderStatusPillsHtml(s))
     const html = panel()
     overlay.hidden = !html
-    byId('hud').inert = byId('dock').inert = !!html && s.phase !== 'levelIntro'
+    byId('hud').inert = mineStatus.inert = byId('dock').inert = !!html && s.phase !== 'levelIntro'
     const body = '.shop-body, .pause-body, .result-body'
     const previous = samePhase && overlay.querySelector(body)
     const restore = previous && rememberScroll(previous)
@@ -790,12 +812,12 @@ function refresh() {
   const label = countdown ? `${ability.name} ${countdown}秒` : ready ? '释放大招' : `大招 ${charge}%`
   byId('ultimate-label').innerHTML = ultimateIcon(ultimateId) + ' ' + escapeHtml(label)
   goal.classList.toggle('met', s.money >= s.target)
-  byId('amount').classList.toggle('compact', s.target >= 100000)
+  byId('amount').classList.toggle('compact', s.target >= 100000 || s.money >= 100000)
   byId('money').textContent = '$' + s.money
   byId('target').textContent = '$' + s.target
   byId('progress').style.width = Math.min(100, (100 * s.money) / (s.target || 1)) + '%'
   byId('hint').hidden = !hint
-  byId('level').textContent = s.mode === 'daily' ? `今日 · 第 ${s.level} 关` : `第 ${s.level} 关`
+  byId('level').textContent = `${s.mode === 'daily' ? '今日 ' : ''}Lv.${s.level}`
   byId('biome').innerHTML = mineLabel()
   byId('combo').hidden = s.combo < 2
   byId('combo').innerHTML = `${svgIcon('flame')} ${s.combo}连击`
@@ -808,7 +830,7 @@ function refresh() {
   byId('stock').textContent = '×' + s.dynamiteCount
   byId('bomb').toggleAttribute('disabled', !canBomb)
   byId('samples').innerHTML = ['金块', '石头', '钻石']
-    .map((name, i) => `<i class="${s.survey & (1 << i) ? 'found' : ''}">${name}</i>`)
+    .map((name, i) => `<i class="${s.survey & (1 << i) ? 'found' : ''}" title="${name}">${name}</i>`)
     .join('')
   byId('boosts').innerHTML = boosts
 }
@@ -877,7 +899,11 @@ function slotAction(op: string, id: SlotId) {
     op === 'delete' || op === 'new' || (op === 'save' && occupied && state.activeSlotId !== id)
   if (needsConfirm && pending !== op + id) {
     pending = op + id
-    return renderSlots()
+    renderSlots()
+    byId('slot-list')
+      .querySelector<HTMLButtonElement>(`[data-slot="${id}"][data-op="${op}"]`)
+      ?.focus()
+    return
   }
   pending = ''
   if (op === 'load') return loadRun(id)
@@ -1130,12 +1156,32 @@ app.addEventListener('click', (e) => {
   refresh()
 })
 canvas.addEventListener('contextmenu', (e) => e.preventDefault())
-window.addEventListener('keydown', (e) => {
+function shortcutBlocked(e: KeyboardEvent) {
   const target = e.target
-  if (e.isComposing || (target instanceof HTMLElement &&
-    (target.isContentEditable || target.matches('input, textarea, select')))) return
-  if (document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey || e.repeat)
+  return e.isComposing || e.metaKey || e.ctrlKey || e.altKey ||
+    document.querySelector('dialog[open]') !== null ||
+    (target instanceof HTMLElement &&
+      (target.isContentEditable || target.matches('input, textarea, select')))
+}
+
+// Wait for release so using Shift as a modifier never spends the ultimate.
+const heldKeys = new Set<string>()
+let soloShift: string | null = null
+window.addEventListener('keyup', (e) => {
+  heldKeys.delete(e.code)
+  const cast = soloShift === e.code
+  soloShift = null
+  if (cast && state.phase === 'playing' && !shortcutBlocked(e)) action('ultimate')
+})
+window.addEventListener('keydown', (e) => {
+  if (e.code !== soloShift) soloShift = null
+  if (e.repeat) return
+  heldKeys.add(e.code)
+  if (shortcutBlocked(e)) return
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+    if (heldKeys.size === 1 && state.phase === 'playing') soloShift = e.code
     return
+  }
   if (e.code === 'Space' && e.target instanceof HTMLButtonElement) return
   audio.unlock()
   const key = e.code
@@ -1144,8 +1190,7 @@ window.addEventListener('keydown', (e) => {
       state.phase === 'title' ? (preferredSlot(loadSaveStore()) ? 'continue' : 'start') : 'launch',
     )
   else if (['ArrowUp', 'KeyW', 'KeyE'].includes(key)) action('bomb')
-  else if ((key === 'KeyQ' && !e.shiftKey) || key === 'ShiftLeft' || key === 'ShiftRight')
-    action('ultimate')
+  else if (key === 'KeyQ' && !e.shiftKey) action('ultimate')
   else if (['KeyP', 'Escape'].includes(key)) action('pause')
   else if (key === 'KeyM') action('sound')
   else return
@@ -1154,6 +1199,8 @@ window.addEventListener('keydown', (e) => {
 let blurred = false
 let pageHidden = false
 function autoPause() {
+  heldKeys.clear()
+  soloShift = null
   restart.cancel()
   audio.updateMusic(false)
   if (state.phase === 'playing' || state.phase === 'levelIntro') action('pause')
@@ -1195,6 +1242,7 @@ window.addEventListener('resize', () => {
     game.dataset.world = world.orientation
   }
   renderer.resize(world)
+  syncCanvasBox()
 })
 
 function feedback(event: 'grab' | 'boom' | 'mimicTug') {

@@ -88,7 +88,14 @@ it('only restarts from pause on a second tap, preserving backups and clearing st
   document.querySelector<HTMLButtonElement>('#overlay [data-action="saves"]')!.click()
   const remove = () =>
     document.querySelector<HTMLButtonElement>('[data-slot="2"][data-op="delete"]')!.click()
-  remove()
+  for (const selector of ['[data-slot="1"][data-op="save"]', '[data-slot="2"][data-op="delete"]']) {
+    const original = document.querySelector<HTMLButtonElement>(selector)!
+    original.focus()
+    original.click()
+    const confirmation = document.querySelector(selector + '.confirm')
+    expect(confirmation).not.toBe(original)
+    expect(document.activeElement).toBe(confirmation)
+  }
   remove()
   click('close-saves')
   expect(loadSaveStore().activeSlotId).toBeNull()
