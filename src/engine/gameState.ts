@@ -4,17 +4,24 @@ import { biomeForLevel, levelSeconds, rollLevelEvent } from '../config/biomes'
 import {
   dailyBiome,
   dailyDraft,
+  dailyShopStream,
   dailyEvent,
   dailyMiner,
   dailyContract,
   dailyRelicDraft,
   randomStream,
 } from '../config/daily'
-import { RELICS, RELIC_ORDER, isValidRelicId } from '../config/bosses'
+import { BOSS_STEP, RELICS, RELIC_ORDER, isValidRelicId } from '../config/bosses'
 import { rollContract } from '../config/contracts'
 import { completesSynergy } from '../config/synergies'
 import { PERKS, rollPerkChoices } from '../config/perks'
-import { generateEndlessLevel, LEVELS, populateLevel } from '../config/levels'
+import {
+  generateEndlessLevel,
+  LEVELS,
+  populateLevel,
+  round50,
+  targetDeltaForLevel,
+} from '../config/levels'
 import type {
   GameState,
   HighScoreRecord,
@@ -32,6 +39,7 @@ import {
   updateHookMovement,
   updateMovingItems,
   spawnBoss,
+  refreshJammer,
   clampBoss,
   updateBoss,
 } from './physics'
@@ -103,6 +111,13 @@ export function createInitialState(world = LANDSCAPE): GameState {
     runBlasts: 0,
     runChests: 0,
     newlyAwakenedSynergies: [],
+    shopRerolls: 0,
+    perkRerolls: 0,
+    shopPerkOffer: null,
+    comboShieldCharges: 0,
+    bountyVoucherActive: false,
+    jammerActive: false,
+    hookFlightTime: 0,
     perks: {},
     perkChoices: [],
     combo: 0,
@@ -177,7 +192,9 @@ export function startLevel(s: GameState, level = s.level) {
   const layout = randomStream(`${key}:layout`)
   const config = LEVELS[level - 1] ?? generateEndlessLevel(level, day ? layout : undefined)
   const previous = s.level === level - 1 ? s.levelEvent : undefined
-  if (s.phase !== 'shop') s.upgrades = emptyUpgrades()
+  if (s.phase !== 'shop') resetBoosts(s)
+  s.shopRerolls = s.perkRerolls = s.hookFlightTime = 0
+  s.shopPerkOffer = null
   s.boss = spawnBoss(level, s.world)
   s.bossDefeated = false
   s.relicChoices = []
@@ -195,7 +212,7 @@ export function startLevel(s: GameState, level = s.level) {
   s.levelEvent = day
     ? dailyEvent(day, level)
     : rollLevelEvent(level, randomStream(`${key}:event`), previous)
-  if (s.levelEvent === 'fever_fiesta') s.feverMeter = 50
+  if (s.levelEvent === 'fever_fiesta' && !s.feverRemaining) s.feverMeter = 50
   s.timeLeft = levelSeconds(
     s.levelEvent,
     s.perks.time_hourglass,
@@ -217,6 +234,7 @@ export function startLevel(s: GameState, level = s.level) {
     for (const item of s.items) remapItem(item, LANDSCAPE, s.world)
   }
   s.hook = newHook(s.world)
+  refreshJammer(s)
   s.offers = []
   s.perkChoices = []
   s.magnetArcs = []
@@ -275,34 +293,157 @@ export function togglePause(s: GameState) {
 }
 
 export function generateShopOffers(level: number, rng = Math.random) {
-  const pool = SHOP_ITEMS.slice(1)
+  const pool = SHOP_ITEMS.slice(1).filter(
+    ({ id }) => level >= 2 || (id !== 'combo_shield' && id !== 'bounty_voucher'),
+  )
+  const scale = Math.max(1, targetDeltaForLevel(level) / 1100)
+  const priceScale = level <= 5 ? 1 + (scale - 1) * ((level - 1) / 5) ** 2 : scale
   const selected = [SHOP_ITEMS[0]]
-  while (selected.length < 4) selected.push(...pool.splice(Math.floor(rng() * pool.length), 1))
+  while (selected.length < 4) {
+    const index = Math.min(pool.length - 1, Math.floor(rng() * pool.length))
+    selected.push(...pool.splice(index, 1))
+  }
   return selected.map((o) => ({
     ...o,
     purchased: false,
-    price: Math.round((o.price * (0.78 + rng() * 0.4 + Math.min(level, 12) * 0.028)) / 5) * 5,
+    price: Math.round((o.price * priceScale * (0.9 + rng() * 0.2)) / 5) * 5,
   }))
+}
+
+function resetBoosts(s: GameState) {
+  s.upgrades = emptyUpgrades()
+  s.comboShieldCharges = 0
+  s.bountyVoucherActive = false
+}
+
+const VIP_PERCENT = [100, 82, 68, 55]
+
+function discounted(s: GameState, price: number, floor: number) {
+  const percent = VIP_PERCENT[s.perks.shop_vip ?? 0]
+  return Math.max(
+    floor,
+    Math.round((price * percent) / (s.levelEvent === 'black_market' ? 200 : 100)),
+  )
+}
+
+export function ownsShopItem(s: GameState, id: ShopItemId) {
+  if (id === 'dynamite') return false
+  if (id === 'combo_shield') return s.comboShieldCharges > 0
+  if (id === 'bounty_voucher') return s.bountyVoucherActive
+  return s.upgrades[id]
+}
+
+function stockShop(s: GameState, rng: () => number) {
+  const offers = generateShopOffers(s.level, rng)
+  for (const offer of offers) {
+    offer.price = discounted(s, offer.price, 15)
+    offer.purchased = ownsShopItem(s, offer.id)
+  }
+  s.offers = offers
 }
 
 function openShop(s: GameState, rng: () => number) {
   s.phase = 'shop'
   s.perkChoices = []
-  s.upgrades = emptyUpgrades()
-  s.offers = generateShopOffers(
-    s.level,
-    s.mode === 'daily' ? randomStream(`${s.dailyDay}:${s.level}:shop`) : rng,
+  resetBoosts(s)
+  s.shopRerolls = 0
+  const day = s.mode === 'daily' ? s.dailyDay : null
+  stockShop(s, day ? randomStream(`${day}:${s.level}:shop`) : rng)
+  s.offeredContract = day ? dailyContract(day, s.level + 1) : rollContract(s.level + 1, rng)
+  s.shopPerkOffer = null
+  if (s.level >= 3) {
+    const [id] = rollPerkChoices(
+      s.perks,
+      day ? dailyShopStream(day, s.level, 'shop_perk', 0) : rng,
+      1,
+    )
+    const base = round50(Math.max(700, targetDeltaForLevel(s.level + 1) * 0.45))
+    if (id) s.shopPerkOffer = { id, price: discounted(s, base, 150), bought: false }
+  }
+  if ((s.perks.shop_vip ?? 0) >= 2) s.dynamiteCount++
+}
+
+export function getShopRerollCost(s: GameState): number {
+  const base = round50(Math.max(150, targetDeltaForLevel(s.level + 1) * 0.12))
+  return discounted(s, base * (s.shopRerolls + 1), 25)
+}
+
+export function rerollShop(s: GameState, rng = Math.random): boolean {
+  const cost = getShopRerollCost(s)
+  if (s.phase !== 'shop' || s.money < cost) return false
+  s.money -= cost
+  s.shopRerolls++
+  if (s.mode === 'daily') rng = dailyShopStream(s.dailyDay!, s.level, 'shop_reroll', s.shopRerolls)
+  const dynamite = s.offers.find((o) => o.id === 'dynamite')
+  stockShop(s, rng)
+  if (dynamite) s.offers[0] = dynamite
+  if (!s.activeContract) s.offeredContract = rollContract(s.level + 1, rng)
+  s.sounds.push('reroll')
+  return true
+}
+
+export function getPerkRerollCost(s: GameState): number {
+  return round50(Math.max(200, targetDeltaForLevel(s.level + 1) * 0.15)) * (s.perkRerolls + 1)
+}
+
+export function canRerollPerks(s: GameState): boolean {
+  return (
+    s.phase === 'perkPick' &&
+    (Object.keys(PERKS) as PerkId[]).some(
+      (id) => !s.perkChoices.includes(id) && (s.perks[id] ?? 0) < PERKS[id].max,
+    )
   )
-  s.offeredContract =
-    s.mode === 'daily'
-      ? dailyContract(s.dailyDay ?? '', s.level + 1)
-      : rollContract(s.level + 1, rng)
-  const vip = s.perks.shop_vip ?? 0
-  const percent = [100, 82, 68, 55][vip]
-  const divisor = s.levelEvent === 'black_market' ? 200 : 100
-  for (const offer of s.offers)
-    offer.price = Math.max(15, Math.round((offer.price * percent) / divisor))
-  if (vip >= 2) s.dynamiteCount++
+}
+
+export function rerollPerks(s: GameState, rng = Math.random): boolean {
+  if (!canRerollPerks(s)) return false
+  const cost = getPerkRerollCost(s)
+  if (s.money < cost) return false
+  if (s.mode === 'daily')
+    rng = dailyShopStream(s.dailyDay!, s.level, 'perk_reroll', s.perkRerolls + 1)
+  const deck = rollPerkChoices(s.perks, rng, Object.keys(PERKS).length)
+  if (!deck.length) return false
+  const previous = new Set(s.perkChoices)
+  deck.sort((a, b) => Number(previous.has(a)) - Number(previous.has(b)))
+  s.perkChoices = deck.slice(0, 3)
+  s.money -= cost
+  s.perkRerolls++
+  s.sounds.push('reroll')
+  return true
+}
+
+function grantPerk(s: GameState, id: PerkId) {
+  s.newlyAwakenedSynergies = completesSynergy(s.perks, id)
+  s.perks[id] = (s.perks[id] ?? 0) + 1
+  if (s.newlyAwakenedSynergies.length) s.sounds.push('synergyAwaken')
+}
+
+export function buyShopPerk(s: GameState): boolean {
+  const offer = s.shopPerkOffer
+  if (
+    s.phase !== 'shop' ||
+    !offer ||
+    offer.bought ||
+    s.money < offer.price ||
+    (s.perks[offer.id] ?? 0) >= PERKS[offer.id].max
+  )
+    return false
+  s.money -= offer.price
+  offer.bought = true
+  grantPerk(s, offer.id)
+  if (offer.id === 'shop_vip') {
+    const previous = VIP_PERCENT[s.perks.shop_vip! - 1]
+    const divisor = s.levelEvent === 'black_market' ? 200 : 100
+    for (const item of s.offers) {
+      if (ownsShopItem(s, item.id) || item.price <= 15) continue
+      // Stock is rolled in $5 increments. Recover that price even from an old save
+      // so rounding the previous discount doesn't compound on the next tier.
+      const base = Math.round((item.price * divisor) / (5 * previous)) * 5
+      item.price = discounted(s, base, 15)
+    }
+  }
+  s.sounds.push('purchase')
+  return true
 }
 
 export function enterShop(s: GameState, rng = Math.random) {
@@ -340,6 +481,7 @@ export function signContract(s: GameState): boolean {
 }
 
 function offerPerks(s: GameState, rng: () => number) {
+  s.perkRerolls = 0
   s.perkChoices =
     s.mode === 'daily'
       ? dailyDraft(s.dailyDay ?? '', s.level, s.perks)
@@ -353,26 +495,20 @@ export function pickPerk(s: GameState, id: PerkId, rng = Math.random) {
     return false
   const current = s.perks[id] ?? 0
   if (current >= PERKS[id].max) return false
-  s.newlyAwakenedSynergies = completesSynergy(s.perks, id)
-  s.perks[id] = current + 1
   s.sounds.push('perkPick')
-  if (s.newlyAwakenedSynergies.length) s.sounds.push('synergyAwaken')
+  grantPerk(s, id)
   openShop(s, rng)
   return true
 }
 
 export function buyShopItem(s: GameState, id: ShopItemId) {
   const offer = s.offers.find((o) => o.id === id)
-  if (
-    s.phase !== 'shop' ||
-    !offer ||
-    s.money < offer.price ||
-    (id !== 'dynamite' && s.upgrades[id])
-  )
-    return false
+  if (s.phase !== 'shop' || !offer || s.money < offer.price || ownsShopItem(s, id)) return false
   s.money -= offer.price
   offer.purchased = true
   if (id === 'dynamite') s.dynamiteCount++
+  else if (id === 'combo_shield') s.comboShieldCharges += 2
+  else if (id === 'bounty_voucher') s.bountyVoucherActive = true
   else s.upgrades[id] = true
   s.sounds.push('purchase')
   return true
@@ -438,11 +574,32 @@ export function tickGame(s: GameState, dt: number) {
   if (s.phase === 'levelClear' || s.phase === 'gameOver' || s.phase === 'dailyComplete')
     animateEffects(s, dt)
   if (s.phase !== 'playing') return
+  if (!s.boss) return tickPlaying(s, dt)
+
+  // Resolve each hook contact before the boss can act on the next frame.
+  const elapsed = (s.boss.simAccum ?? 0) + dt
+  const steps = Math.floor(elapsed / BOSS_STEP + 1e-9)
+  const remainder = Math.max(0, elapsed - steps * BOSS_STEP)
+  s.boss.simAccum = remainder
+  let checkpoint = false
+  for (let i = 0; i < steps && s.phase === 'playing'; i++) {
+    if (tickPlaying(s, BOSS_STEP)) checkpoint = true
+  }
+  // A saved countdown can end between two fixed steps.
+  if (s.phase === 'playing' && remainder > 0 && (!s.boss || s.timeLeft + s.ultimateRemaining <= remainder + 1e-9)) {
+    if (tickPlaying(s, remainder)) checkpoint = true
+  }
+  return checkpoint
+}
+
+function tickPlaying(s: GameState, dt: number) {
   const freeze = Math.min(s.ultimateRemaining, dt)
   s.ultimateRemaining -= freeze
   dt = Math.min(dt, s.timeLeft + freeze)
   const seconds = Math.ceil(s.timeLeft)
   s.timeLeft = Math.max(0, s.timeLeft - (dt - freeze))
+  // Thousands of 1/60 s deductions can leave a tiny positive balance at timeout.
+  if (s.timeLeft < 1e-9) s.timeLeft = 0
   animateEffects(s, dt)
   s.goalBannerLeft = Math.max(0, s.goalBannerLeft - dt)
   // Freeze only movement. The clock, input and sparks stay live on impact.
@@ -458,6 +615,7 @@ export function tickGame(s: GameState, dt: number) {
   }
   const feverTime = Math.min(s.feverRemaining, dt)
   s.feverRemaining -= feverTime
+  if (feverTime && !s.feverRemaining) s.feverMeter = 0
   const collected = s.collected
   const checkpoint = updateHookMovement(s, dt, s.world, feverTime, fastTime)
   const reachedTarget = s.money >= s.target
@@ -465,7 +623,9 @@ export function tickGame(s: GameState, dt: number) {
     !s.boss &&
     s.hook.state === 'swinging' &&
     !s.hook.grabbedItem &&
-    !s.items.some((i) => i.active && (reachedTarget || i.kind !== 'tnt'))
+    !s.items.some(
+      (i) => i.active && i.kind !== 'cursed_rock' && (reachedTarget || i.kind !== 'tnt'),
+    )
   const finished = !s.timeLeft || mineExhausted
   if (finished) {
     if (reachedTarget) {
@@ -486,6 +646,8 @@ export function tickGame(s: GameState, dt: number) {
       }
     }
     s.activeContract = null
+    s.comboShieldCharges = 0
+    s.bountyVoucherActive = false
     s.boss = null
   }
   if (s.mode === 'classic' && s.earned > s.highScore.score) {

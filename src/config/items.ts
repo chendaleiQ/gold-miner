@@ -15,6 +15,8 @@ export const ITEMS: Record<MineItemKind, Material> = {
   gold_large: { radius: 36, weight: 4.6, value: 550, color: '#ffab0c', highlight: '#fff798' },
   rock_small: { radius: 19, weight: 2.6, value: 40, color: '#82778a', highlight: '#c3b5b3' },
   rock_large: { radius: 33, weight: 6, value: 85, color: '#6f677a', highlight: '#b2a8aa' },
+  cursed_rock: { radius: 20, weight: 3.4, value: 0, color: '#221631', highlight: '#e28aff' },
+  jammer_ore: { radius: 18, weight: 2, value: 260, color: '#16e0f1', highlight: '#ff405b' },
   diamond: { radius: 14, weight: 0.4, value: 720, color: '#2ad7ef', highlight: '#e4ffff' },
   mystery_bag: { radius: 19, weight: 1.1, value: 0, color: '#e88739', highlight: '#ffce72' },
   tnt: { radius: 21, weight: 0, value: 0, color: '#ea3b32', highlight: '#ff9463' },
@@ -54,5 +56,17 @@ export const SHOP_ITEMS: ShopItem[] = [
     name: '优质钻石水',
     price: 290,
     description: '钻石和带钻地鼠的售价提高 50%。',
+  },
+  {
+    id: 'combo_shield',
+    name: '连击护盾',
+    price: 260,
+    description: '下关抵消 2 次断连、空钩或诅咒。',
+  },
+  {
+    id: 'bounty_voucher',
+    name: '赏金倍增券',
+    price: 360,
+    description: '下关所有矿物收益提高 35%。',
   },
 ]

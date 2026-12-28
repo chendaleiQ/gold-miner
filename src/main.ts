@@ -8,15 +8,22 @@ import { SoundEngine } from './audio/soundEngine'
 import {
   advanceFromShop,
   buyShopItem,
+  buyShopPerk,
+  canRerollPerks,
   castUltimate,
   createInitialState,
   enterShop,
   getBeijingDayString,
-  startDailyChallenge,
+  getPerkRerollCost,
+  getShopRerollCost,
+  ownsShopItem,
   pickPerk,
   pickRelic,
   remapWorld,
+  rerollPerks,
+  rerollShop,
   signContract,
+  startDailyChallenge,
   startNewGame,
   tickGame,
   togglePause,
@@ -35,6 +42,12 @@ import {
   showAchievementToast,
   triggerShareCopy,
 } from './metaMenu'
+import {
+  renderPerkRerollHtml,
+  renderShopPerkOfferHtml,
+  renderShopRerollHtml,
+  renderStatusPillsHtml,
+} from './shopExtras'
 import { PERKS } from './config/perks'
 import { launchHook, tugMimic, useDynamite } from './engine/physics'
 import { viewportWorld } from './config/world'
@@ -253,14 +266,14 @@ function mineLabel() {
   const badge =
     levelEvent === 'fever_fiesta' ? ' ×2.3' : levelEvent === 'black_market' ? ' · 商店半价' : ''
   const event =
-    levelEvent === 'none' ? '' : `<b>${eventIcons[levelEvent]} ${LEVEL_EVENTS[levelEvent]}${badge}</b>`
-  return `${mine.name} ${event}<small>${mine.traitLabel}</small>`
+    levelEvent === 'none' ? '' : `<b>${escapeHtml(eventIcons[levelEvent])} ${escapeHtml(LEVEL_EVENTS[levelEvent])}${badge}</b>`
+  return `${escapeHtml(mine.name)} ${event}<small>${escapeHtml(mine.traitLabel)}</small>`
 }
 
 function perkTags() {
   const pills = (Object.keys(PERKS) as PerkId[])
     .filter((id) => state.perks[id])
-    .map((id) => `<span>${PERKS[id].name} ×${state.perks[id]}</span>`)
+    .map((id) => `<span>${escapeHtml(PERKS[id].name)} ×${escapeHtml(state.perks[id]!)}</span>`)
     .join('')
   return pills ? `<div class="perk-tags" aria-label="已选强化">${pills}</div>` : ''
 }
@@ -343,9 +356,10 @@ function syncProgress() {
   })
   meta = update.meta
   markRunCounters()
-  s.newlyAwakenedSynergies.length = 0
   // The toast helper replaces its previous message, so queue simultaneous unlocks.
   const idle = !notices.length
+  for (const id of s.newlyAwakenedSynergies) notices.push(['协同觉醒', SYNERGIES[id].name])
+  s.newlyAwakenedSynergies.length = 0
   for (const id of update.newlyUnlockedAchievements) notices.push(['成就解锁', ACHIEVEMENTS[id].name])
   for (const id of update.newlyUnlockedMiners) notices.push(['新矿工解锁', MINERS[id].name])
   if (idle) showNextUnlock()
@@ -443,6 +457,28 @@ function contractCard() {
   </div>`
 }
 
+function awakeningNames(id: PerkId) {
+  return completesSynergy(state.perks, id).map((key) => SYNERGIES[key].name)
+}
+
+function shopPerkCard() {
+  const offer = state.shopPerkOffer
+  if (!offer) return ''
+  const { id } = offer
+  return renderShopPerkOfferHtml({
+    ...offer,
+    name: PERKS[id].name,
+    icon: perkIcons[id],
+    desc: PERKS[id].description,
+    awakens: awakeningNames(id),
+  }, state.money)
+}
+
+const shopIcons: Partial<Record<ShopItemId, string>> = {
+  combo_shield: '🛡️ ',
+  bounty_voucher: '🎟️ ',
+}
+
 function panel() {
   const s = state
   const button = (id: string, label: string, style = 'primary') =>
@@ -490,26 +526,28 @@ function panel() {
             <small>${escapeHtml(relic.description)}</small></button>`
         }).join('')}</div>`
     case 'perkPick':
-      return `<header><small>过关奖励</small><h2>${s.perkChoices.length} 选 1 矿工强化</h2></header>
+      return `<header><small>过关奖励 · 余额 $${escapeHtml(s.money)}</small><h2>${s.perkChoices.length} 选 1 矿工强化</h2></header>
         <div class="perk-list">${s.perkChoices
           .map((id) => {
             const current = s.perks[id] ?? 0
-            const names = completesSynergy(s.perks, id).map((key) => SYNERGIES[key].name).join('、')
-            return `<button class="perk-card${names ? ' will-awaken' : ''}" data-perk="${id}"><span aria-hidden="true">${perkIcons[id]}</span>
-            <strong>${PERKS[id].name}</strong><b>Lv.${current} → Lv.${current + 1}</b>
-            <small>${PERKS[id].description}</small>
+            const names = awakeningNames(id).join('、')
+            return `<button class="perk-card${names ? ' will-awaken' : ''}" data-perk="${escapeHtml(id)}"><span aria-hidden="true">${escapeHtml(perkIcons[id])}</span>
+            <strong>${escapeHtml(PERKS[id].name)}</strong><b>Lv.${escapeHtml(current)} → Lv.${escapeHtml(current + 1)}</b>
+            <small>${escapeHtml(PERKS[id].description)}</small>
             ${names ? `<span class="awaken-tag">⚡ 即将觉醒：${escapeHtml(names)}</span>` : ''}</button>`
           })
-          .join('')}</div>`
+          .join('')}</div>
+        ${renderPerkRerollHtml(getPerkRerollCost(s), s.money, s.perkRerolls, canRerollPerks(s))}`
     case 'shop':
-      return `<header class="shop-header"><h2>矿工商店</h2><b>余额 $${s.money}</b>
-      <p>${s.levelEvent === 'black_market' ? '<strong class="sale">商店半价</strong>' : ''}炸药可囤积，其他道具仅下一关有效</p>${perkTags()}</header>
-      <div class="offers">${contractCard()}${s.offers
+      return `<header class="shop-header"><h2>矿工商店</h2><b>余额 $${escapeHtml(s.money)}</b>
+      <p>${s.levelEvent === 'black_market' ? '<strong class="sale">商店半价</strong>' : ''}炸药可囤积，天赋本局有效，其他道具仅下关有效</p>${perkTags()}
+      ${renderShopRerollHtml(getShopRerollCost(s), s.money, s.shopRerolls)}</header>
+      <div class="offers">${contractCard()}${shopPerkCard()}${s.offers
         .map((o) => {
-          const owned = o.id !== 'dynamite' && s.upgrades[o.id]
-          return `<button data-buy="${o.id}" ${owned || s.money < o.price ? 'disabled' : ''}>
-          <strong>${o.name}${o.id === 'dynamite' ? ' ×' + s.dynamiteCount : ''}</strong>
-          <b>${owned ? '已购买' : (s.money < o.price ? '不足 ' : '购买 ') + '$' + o.price}</b><span>${o.description}</span></button>`
+          const owned = ownsShopItem(s, o.id)
+          return `<button data-buy="${escapeHtml(o.id)}" ${owned || s.money < o.price ? 'disabled' : ''}>
+          <strong>${escapeHtml(shopIcons[o.id] ?? '')}${escapeHtml(o.name)}${o.id === 'dynamite' ? ' ×' + escapeHtml(s.dynamiteCount) : ''}</strong>
+          <b>${owned ? '已购买' : (s.money < o.price ? '不足 ' : '购买 ') + '$' + escapeHtml(o.price)}</b><span>${escapeHtml(o.description)}</span></button>`
         })
         .join(
           '',
@@ -539,7 +577,15 @@ function refresh() {
     s.phase,
     audio.bgm,
     audio.sfx,
-    s.phase === 'shop' ? s.money : 0,
+    s.phase === 'shop' || s.phase === 'perkPick' ? s.money : 0,
+    s.shopRerolls,
+    s.perkRerolls,
+    s.shopPerkOffer?.id,
+    s.shopPerkOffer?.bought,
+    s.shopPerkOffer?.price,
+    s.comboShieldCharges,
+    s.bountyVoucherActive,
+    s.jammerActive,
     s.activeContract,
     date,
     result.pending,
@@ -570,6 +616,9 @@ function refresh() {
       app.querySelector<HTMLButtonElement>('[data-action="daily-restart"]')!.hidden = !resume
       byId('title-actions').innerHTML = titleActions(store, icon('play'))
     }
+    const mineStatus = byId('mine-status')
+    mineStatus.querySelector('.status-pills-26')?.remove()
+    mineStatus.insertAdjacentHTML('beforeend', renderStatusPillsHtml(s))
     const html = panel()
     overlay.hidden = !html
     byId('hud').inert = byId('dock').inert = !!html && s.phase !== 'levelIntro'
@@ -853,6 +902,15 @@ function action(id: string) {
     case 'shop':
       enterShop(state)
       autoSave()
+      break
+    case 'reroll-shop':
+      if (rerollShop(state)) autoSave()
+      break
+    case 'buy-shop-perk':
+      if (buyShopPerk(state)) autoSave()
+      break
+    case 'reroll-perks':
+      if (rerollPerks(state)) autoSave()
       break
     case 'sign-contract':
       if (signContract(state)) autoSave()

@@ -1,3 +1,8 @@
+import { round50, targetDeltaForLevel } from './levels.ts'
+import type { BossState } from '../types/game'
+
+export { isBossLevel } from './levels.ts'
+
 export type BossKind = 'mole_king' | 'lava_core_boss'
 export type RelicId = 'dragon_drill' | 'chrono_prism' | 'midas_crown'
 export type Relics = Partial<Record<RelicId, number>>
@@ -18,7 +23,7 @@ export const BOSSES: Record<BossKind, BossDef> = {
     kind: 'mole_king',
     name: '偷金地鼠王',
     icon: '🐹',
-    description: '矿底高速巡游、周期性偷吃最近金块汇入自身赏金池，连钩或炸药破盾击破爆巨额赏金',
+    description: '偷吃最值钱的黄金或钻石，扣 2 秒，只将一半价值计入赏金。',
     baseHp: 3,
     maxHpCap: 5,
   },
@@ -26,7 +31,7 @@ export const BOSSES: Record<BossKind, BossDef> = {
     kind: 'lava_core_boss',
     name: '熔岩护盾核心',
     icon: '🌋',
-    description: '深层横向漂浮、带旋转保护石，每次命中震碎 1 层护盾并掉落秘银/钻石',
+    description: '穿过旋转护盾命中核心，每 8 秒将一块中小金矿石化为诅咒黑岩。',
     baseHp: 4,
     maxHpCap: 6,
   },
@@ -64,14 +69,24 @@ export const RELICS: Record<RelicId, RelicDef> = {
     icon: '👑',
     maxStack: 10,
     shortLabel: '连击暴伤',
-    description: '连击加成上限提至 8 层（首层即生效，后续层额外 +10% 连击收益），暴击伤害倍率额外 +0.5/层',
+    description:
+      '连击加成上限提至 8 层（首层即生效，后续层额外 +10% 连击收益），暴击伤害倍率额外 +0.5/层',
   },
 }
 
 export const RELIC_ORDER: readonly RelicId[] = ['dragon_drill', 'chrono_prism', 'midas_crown']
 
-export function isBossLevel(level: number): boolean {
-  return Number.isInteger(level) && level >= 10 && level % 10 === 0
+export function shieldAnglesForLevel(level: number) {
+  const count = level >= 40 ? 3 : 2
+  return Array.from({ length: count }, (_, i) => (i * 2 * Math.PI) / count)
+}
+
+export function shieldStones(boss: BossState) {
+  return boss.shieldAngles.map((offset) => ({
+    x: boss.x + (boss.radius + 26) * Math.cos(boss.orbitAngle + offset),
+    y: boss.y + (boss.radius + 26) * Math.sin(boss.orbitAngle + offset),
+    radius: 13,
+  }))
 }
 
 export function bossKindForLevel(level: number): BossKind {
@@ -85,7 +100,7 @@ export function bossHpForLevel(kind: BossKind, level: number): number {
 }
 
 export function bossRewardForLevel(level: number): number {
-  return Math.min(50000, 1200 + Math.max(0, level - 10) * 180)
+  return round50(targetDeltaForLevel(level) * 0.55)
 }
 
 export function isValidBossKind(v: unknown): v is BossKind {

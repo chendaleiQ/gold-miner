@@ -56,7 +56,8 @@ describe('抓取反馈', () => {
     expect(snapshot.goalCelebrated).toBe(true)
     const before = s.timeLeft
     tickGame(s, 2.41)
-    expect(s.timeLeft).toBeCloseTo(before - 2.41)
+    expect(s.popups).toContainEqual(expect.objectContaining({ text: '💨 空钩 -2s' }))
+    expect(s.timeLeft).toBeCloseTo(before - 2.41 - 2)
     expect(s.goalBannerLeft).toBe(0)
     expect(s.sounds.filter((event) => event === 'goal')).toHaveLength(1)
     for (const save of [snapshot, { ...snapshot, goalCelebrated: undefined }]) {

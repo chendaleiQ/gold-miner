@@ -445,9 +445,12 @@ export class CanvasRenderer {
       c.globalAlpha = Math.min(1, p.life * 3)
       c.strokeStyle = dark
       c.lineWidth = 6
-      c.strokeText(p.text, p.x, p.y)
+      // Long penalty messages remain readable even on a side-wall miss.
+      const margin = Math.min(s.world.width / 2, c.measureText(p.text).width / 2 + 6)
+      const x = Math.max(margin, Math.min(s.world.width - margin, p.x))
+      c.strokeText(p.text, x, p.y)
       c.fillStyle = p.color
-      c.fillText(p.text, p.x, p.y)
+      c.fillText(p.text, x, p.y)
     }
     c.globalAlpha = 1
     const fever = s.feverRemaining > 0

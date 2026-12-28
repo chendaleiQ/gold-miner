@@ -160,6 +160,24 @@ export class SoundEngine {
         src.start()
       }
       switch (event) {
+        case 'snipe':
+          tone(630, 0.095, 0, 2450, 'triangle')
+          tone(1840, 0.23, 0.06, 1920)
+          break
+        case 'curse':
+          noise(0.34, 750)
+          tone(295, 0.46, 0, 45, 'triangle')
+          tone(302, 0.39, 0.03, 53)
+          break
+        case 'shieldBlock':
+          noise(0.065, 4000)
+          tone(1560, 0.13, 0, 890)
+          tone(660, 0.27, 0.03, 670, 'triangle')
+          break
+        case 'reroll':
+          for (let i = 0; i < 4; i++) tone(230 + i * 95, 0.06, i * 0.045, 170, 'triangle')
+          tone(880, 0.15, 0.19, 1100)
+          break
         case 'synergyAwaken':
           tone(330, 0.42, 0, 1320, 'triangle')
           notes([880, 1320, 1760, 2640], 0.06)

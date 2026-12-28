@@ -1,8 +1,16 @@
 import type { BossState, GameState, Hook, MineItem, Point, WorldProfile } from '../types/game'
 import { hasSynergy } from '../config/synergies'
 import { MINERS, ULTIMATES } from '../config/miners'
-import { BOSS_STEP, bossHpForLevel, bossKindForLevel, bossRewardForLevel, isBossLevel } from '../config/bosses'
-import { ITEMS } from '../config/items'
+import {
+  BOSS_STEP,
+  bossHpForLevel,
+  bossKindForLevel,
+  bossRewardForLevel,
+  isBossLevel,
+  shieldAnglesForLevel,
+  shieldStones,
+} from '../config/bosses'
+import { ITEMS, makeItem } from '../config/items'
 import { randomStream } from '../config/daily'
 import { MAX_FEVER_DURATION } from '../config/perks'
 import { LANDSCAPE, patrolBounds } from '../config/world'
@@ -25,6 +33,7 @@ export function updateHookPendulum(hook: Hook, dt: number, world = WORLD) {
 export function launchHook(state: GameState) {
   if (state.phase !== 'playing' || state.hook.state !== 'swinging') return false
   state.hook.state = 'extending'
+  state.hookFlightTime = 0
   state.hasLaunched = true
   state.sounds.push('launch')
   return true
@@ -84,6 +93,33 @@ function burst(s: GameState, p: Point, effect: 'explosion' | 'collect' | 'gold' 
   }
 }
 
+export function refreshJammer(s: GameState) {
+  s.jammerActive = s.items.some(
+    (i) => i.active && i !== s.hook.grabbedItem && i.kind === 'jammer_ore',
+  )
+}
+
+function blockPenalty(s: GameState, p: Point, penalty: string) {
+  if (!s.comboShieldCharges) return false
+  s.comboShieldCharges--
+  popup(s, p, `🛡️ 护盾抵消${penalty}！`, '#81f5ff')
+  s.sounds.push('shieldBlock')
+  return true
+}
+
+function breakCombo(s: GameState, p: Point) {
+  if (s.combo && !blockPenalty(s, p, '断连')) s.combo = 0
+}
+
+function announceSnipe(s: GameState, p: Point) {
+  popup(s, { x: p.x, y: p.y + 35 }, '🎯 精准狙击 +40%!', '#94ffff')
+  s.sounds.push('snipe')
+}
+
+function boostedPayout(s: GameState, value: number, snipe = false) {
+  return Math.round(value * (snipe ? 1.4 : 1) * (s.bountyVoucherActive ? 1.35 : 1) + 1e-8)
+}
+
 function credit(s: GameState, value: number) {
   s.money += value
   s.earned += value
@@ -134,8 +170,12 @@ function settleItem(
   value: number,
   prefix = '',
   color?: string,
-  jackpot = false,
+  caught?: MineItem,
+  snipe = false,
 ) {
+  const rock = caught?.kind.startsWith('rock_')
+  const jackpot = rock && hasSynergy(s.perks, 'midas_jackpot')
+  let charge = caught?.kind === 'jammer_ore' ? 32 : 12
   // Remove floating-point noise at half-dollar ties (e.g. 850 × 1.15).
   let payout = Math.round(value + 1e-8) + 35 * (s.perks.clockwork_overdrive ?? 0)
   const chance =
@@ -151,7 +191,7 @@ function settleItem(
     if (roll < chance) {
       const factor = (jackpot ? 3 : 2) + 0.5 * (s.relics.midas_crown ?? 0)
       payout = Math.round(payout * factor)
-      chargeUltimate(s, 15)
+      charge += 15
       popup(s, { x: p.x, y: p.y + 64 }, `${jackpot ? '点金' : ''}暴击 ×${factor}!`, '#ffbd31')
       burst(s, p, 'gold')
     }
@@ -161,9 +201,11 @@ function settleItem(
     s.feverDuration = Math.min(MAX_FEVER_DURATION, duration + 0.8)
     s.feverRemaining += s.feverDuration - duration
   }
+  payout = boostedPayout(s, payout, snipe)
+  if (snipe) announceSnipe(s, p)
   if (payout) popup(s, p, prefix + '+$' + payout, color)
   credit(s, payout)
-  chargeUltimate(s, 12)
+  chargeUltimate(s, rock ? (s.perks.midas_touch === 3 ? 6 : 0) : charge * (snipe ? 2 : 1))
   s.collected++
 }
 
@@ -184,17 +226,17 @@ function shatterRock(s: GameState, item: MineItem, factor: number) {
   item.active = false
   burst(s, item, factor ? 'gold' : 'collect')
   if (factor) {
-    const payout = Math.round(item.value * factor)
+    const payout = boostedPayout(s, item.value * factor)
     credit(s, payout)
     popup(s, item, `碎金 +$${payout}`)
   }
 }
 
-function explode(s: GameState, center: Point) {
+function explode(s: GameState, center: Point, breaksCombo = true) {
   const radius = blastRadius(s)
   const chain = hasSynergy(s.perks, 'chain_nuke')
   const pending = [center]
-  s.combo = 0
+  if (breaksCombo) breakCombo(s, center)
   s.sounds.push('boom')
   while (pending.length) {
     const p = pending.pop()!
@@ -226,6 +268,7 @@ function explode(s: GameState, center: Point) {
       else salvage(s, item)
     }
   }
+  refreshJammer(s)
 }
 
 export function triggerTntExplosion(s: GameState, item: MineItem) {
@@ -239,17 +282,21 @@ export function useDynamite(s: GameState) {
   if (s.phase !== 'playing' || h.state !== 'retracting' || !h.grabbedItem || s.dynamiteCount < 1)
     return false
   s.dynamiteCount--
+  const kind = h.grabbedItem.kind
+  const breaksCombo =
+    kind !== 'cursed_rock' && !(kind.startsWith('rock_') && s.perks.midas_touch !== 3)
   h.grabbedItem.active = false
   salvage(s, h.grabbedItem)
   h.grabbedItem = null
+  refreshJammer(s)
   s.throwing = 0.38
   const p = tip(h)
   if (s.boss && Math.hypot(s.boss.x - p.x, s.boss.y - p.y) <= blastRadius(s) + s.boss.radius)
     hitBoss(s)
-  if (s.perks.tnt_salvage) explode(s, p)
+  if (s.perks.tnt_salvage) explode(s, p, breaksCombo)
   else {
     // Preserve the original single-item discard without the demolition perk.
-    s.combo = 0
+    if (breaksCombo) breakCombo(s, p)
     s.runBlasts++
     burst(s, p, 'explosion')
     s.sounds.push('boom')
@@ -284,13 +331,34 @@ function comboValue(s: GameState, value: number, bounty: boolean, rock = false) 
     (base + (bounty ? 20 : 0) + (hyper ? 25 : 0)) *
     chargeMultiplier(s) *
     (s.minerId === 'flash_miner' ? 1.2 : 1)
-  s.feverMeter = Math.min(100, s.feverMeter + charge)
+  if (s.feverRemaining <= 0) s.feverMeter = Math.min(100, s.feverMeter + charge)
   if (rock) return value
   return ((value * (100 + bonus)) / 100) * feverMultiplier(s)
 }
 
-function collect(s: GameState, item: MineItem, origin: Point = s.hook.origin) {
+function collect(s: GameState, item: MineItem, origin: Point = s.hook.origin, direct = false) {
   const k = item.kind
+  if (k === 'cursed_rock') {
+    if (!blockPenalty(s, origin, '诅咒')) {
+      s.combo = 0
+      s.timeLeft = Math.max(0, s.timeLeft - 4)
+      s.ultimateCharge = Math.max(0, s.ultimateCharge - 20)
+      popup(s, origin, '☠️ 诅咒 -4s!', '#eda0ff')
+      s.sounds.push('curse')
+    }
+    return
+  }
+  const snipe =
+    direct &&
+    (k === 'mole' ||
+      k === 'mole_diamond' ||
+      (s.hookFlightTime <= 0.85 + 1e-9 &&
+        (k === 'diamond' || k === 'mythril' || k === 'jammer_ore')))
+  if (k === 'jammer_ore') {
+    refreshJammer(s)
+    const message = s.jammerActive ? '⚡ 清理磁矿 +20大招' : '⚡ 干扰解除！'
+    popup(s, { x: origin.x, y: origin.y + 94 }, message, '#8efffa')
+  }
   const u = s.upgrades
   if (k === 'mystery_bag' || k === 'frozen_chest' || k === 'mimic_chest') s.runChests++
   let value = item.value
@@ -310,7 +378,6 @@ function collect(s: GameState, item: MineItem, origin: Point = s.hook.origin) {
   } else if (k === 'rock_small' || k === 'rock_large') {
     const midas = s.perks.midas_touch ?? 0
     if (midas === 3) burst(s, origin, 'gold')
-    else s.combo = 0
     value *= [1, 2.2, 3.5, 5][midas]
     if (u.rock_book) value *= 3
     s.survey |= 2
@@ -327,7 +394,7 @@ function collect(s: GameState, item: MineItem, origin: Point = s.hook.origin) {
   value = itemValue(s, item, value)
   const rock = k.startsWith('rock_')
   value = comboValue(s, value, !!bounty, rock && s.perks.midas_touch !== 3)
-  settleItem(s, origin, value, '', undefined, rock && hasSynergy(s.perks, 'midas_jackpot'))
+  settleItem(s, origin, value, '', undefined, item, snipe)
   startFever(s)
   if (s.survey === 7) {
     s.survey = 0
@@ -343,7 +410,9 @@ function pullMagnets(s: GameState, from: number) {
   const rank = s.perks.magnet_claw ?? 0
   const storm = s.levelEvent === 'magnetic_storm'
   const electro = hasSynergy(s.perks, 'electro_storm')
-  const radius = [0, 55, 80, 105][rank] + (electro ? 40 : 0) + (storm ? (rank ? 45 : 65) : 0)
+  const radius =
+    ([0, 55, 80, 105][rank] + (electro ? 40 : 0) + (storm ? (rank ? 45 : 65) : 0)) *
+    (s.jammerActive ? 0.5 : 1)
   if (!radius) return
   const h = s.hook
   const dx = Math.cos(h.angle),
@@ -399,16 +468,19 @@ export function updateHookMovement(
 ) {
   const h = s.hook
   if (s.phase !== 'playing' || dt <= 0) return
+  refreshJammer(s)
   startFever(s)
   const liveliness = s.levelEvent === 'magnetic_storm' ? 1.12 : 1
   if (h.state === 'swinging')
     return updateHookPendulum(
       h,
-      dt * liveliness * (s.activeContract === 'hyper_swing' ? 1.45 : 1),
+      dt *
+        liveliness *
+        (s.jammerActive ? 1.25 : 1) *
+        (s.activeContract === 'hyper_swing' ? 1.45 : 1),
       bounds,
     )
-  const travel =
-    (dt + 0.65 * feverTime + 0.5 * (fastTime + 0.65 * Math.min(fastTime, feverTime))) *
+  const speedFactor =
     (s.minerId === 'flash_miner' ? 1.2 : 1) *
     bounds.travelSpeed *
     liveliness *
@@ -416,6 +488,9 @@ export function updateHookMovement(
     Math.min(2.4, 1 + 0.06 * (s.perks.clockwork_overdrive ?? 0)) *
     [1, 1.18, 1.34, 1.5][s.perks.turbo_winch ?? 0] *
     (s.levelEvent === 'golden_blitz' ? 1.3 : 1)
+  const both = Math.min(fastTime, feverTime)
+  const boostedTime = dt + 0.65 * feverTime + 0.5 * (fastTime + 0.65 * both)
+  const travel = boostedTime * speedFactor
   if (h.state === 'retracting') {
     const item = h.grabbedItem
     // Only reduce drag. Even a maxed drill never gives a heavy item negative weight.
@@ -430,7 +505,7 @@ export function updateHookMovement(
       h.grabbedItem = null
       h.state = 'swinging'
       h.angle = Math.max(bounds.minAngle, Math.min(Math.PI - bounds.minAngle, h.angle))
-      if (item) collect(s, item)
+      if (item) collect(s, item, h.origin, true)
     }
     return
   }
@@ -444,11 +519,11 @@ export function updateHookMovement(
     Math.abs(dx) < 1e-9 ? Infinity : (side - h.origin.x) / dx,
   )
   let end = Math.min(limit, h.length + 560 * travel)
-  const contact = (item: MineItem | BossState) => {
+  const contact = (item: Point & { radius: number }, shield = false) => {
     const x = item.x - h.origin.x,
       y = item.y - h.origin.y
     const along = dx * x + dy * y
-    const reach = (item.radius + 5) * [1, 1.22, 1.4][s.perks.wide_claw ?? 0]
+    const reach = (item.radius + 5) * (shield ? 1 : [1, 1.22, 1.4][s.perks.wide_claw ?? 0])
     const chord2 = reach ** 2 - (dy * x - dx * y) ** 2
     if (chord2 < 0) return false
     const half = Math.sqrt(chord2)
@@ -459,27 +534,56 @@ export function updateHookMovement(
   let hit: MineItem | null = null
   const pierce = s.feverRemaining > 0 && hasSynergy(s.perks, 'eternal_fever')
   for (const item of s.items) {
-    if (!item.active || (pierce && item.kind.startsWith('rock_'))) continue
+    if (!item.active || (pierce && (item.kind.startsWith('rock_') || item.kind === 'cursed_rock')))
+      continue
     if (contact(item)) hit = item
   }
   const bossHit = s.boss && contact(s.boss)
+  // contact narrows the segment after each hit, so a stone behind the core cannot block.
+  let blocked = false
+  if (s.boss?.kind === 'lava_core_boss') {
+    for (const stone of shieldStones(s.boss)) if (contact(stone, true)) blocked = true
+  }
+  // Invert the speed changes at boost expiry, even on a long frame.
+  const boostedFlight = Math.max(0, end - h.length) / (560 * speedFactor)
+  const shared = Math.min(both, boostedFlight / (1.5 * 1.65))
+  const remaining = Math.max(0, boostedFlight - shared * 1.5 * 1.65)
+  const singleSpeed = feverTime > fastTime ? 1.65 : 1.5
+  const single = Math.min(Math.abs(feverTime - fastTime), remaining / singleSpeed)
+  const flight = shared + single + Math.max(0, remaining - single * singleSpeed)
+  s.hookFlightTime += flight
   h.length = end
-  if (end >= limit || hit || bossHit) h.state = 'retracting'
+  if (end >= limit || hit || bossHit || blocked) h.state = 'retracting'
+  if (blocked) {
+    h.grabbedItem = null
+    popup(s, tip(h), '🛡️ 护盾弹开！', '#95f3ff')
+    s.sounds.push('shieldBlock')
+    return true
+  }
   if (bossHit) {
     h.grabbedItem = null
-    hitBoss(s)
+    hitBoss(s, true)
     return true
   }
   if (!hit && end >= limit) {
+    const p = tip(h)
+    p.y = Math.min(bounds.bottom - 20, p.y)
+    if (s.ultimateRemaining > 0 || (fastTime > 0 && flight <= fastTime)) return true
+    if (blockPenalty(s, p, '空钩')) return true
+    s.timeLeft = Math.max(0, s.timeLeft - 2)
+    s.shake = Math.max(s.shake, 0.1)
+    popup(s, p, '💨 空钩 -2s', '#ffbb88')
     s.combo = 0
     if (s.activeContract === 'glass_hook') s.feverMeter = 0
     if (s.minerId === 'flash_miner') s.feverMeter = Math.max(0, s.feverMeter - 15)
+    return true
   }
   if (hit?.kind === 'frozen_chest' && hit.iceIntact) {
     hit.iceIntact = false
-    credit(s, 100)
+    const iceBonus = boostedPayout(s, 100)
+    credit(s, iceBonus)
     burst(s, hit, 'ice')
-    popup(s, hit, '破冰 +$100', '#acf6ff')
+    popup(s, hit, `破冰 +$${iceBonus}`, '#acf6ff')
     s.sounds.push('iceShatter')
     if (!s.perks.frost_breaker) return true
   }
@@ -488,9 +592,10 @@ export function updateHookMovement(
     return true
   }
   if (hit) {
-    if (hit.kind.startsWith('rock_') && s.perks.midas_touch !== 3) s.combo = 0
+    if (hit.kind.startsWith('rock_') && s.perks.midas_touch !== 3) breakCombo(s, hit)
     hit.active = false
     h.grabbedItem = hit
+    if (hit.kind === 'jammer_ore') refreshJammer(s)
     Object.assign(hit, tip(h))
     s.sounds.push('grab')
     const gem = hit.kind === 'diamond' || hit.kind === 'mole_diamond' || hit.kind === 'mythril'
@@ -528,24 +633,25 @@ export function spawnBoss(level: number, world: WorldProfile): BossState | null 
     hp,
     maxHp: hp,
     bounty: bossRewardForLevel(level),
+    simAccum: 0,
     stepRemainder: 0,
     stunTimer: 0,
-    stealCooldown: mole ? 6 : 0,
+    stealCooldown: mole ? 6 : 8,
     orbitAngle: 0,
-    shieldAngles: mole ? [] : Array.from({ length: hp }, (_, i) => (i * 2 * Math.PI) / hp),
+    shieldAngles: mole ? [] : shieldAnglesForLevel(level),
     hitFlash: 0,
   }
 }
 
 export function clampBoss(b: BossState, w: WorldProfile) {
-  const margin = b.radius + 22
+  const margin = b.radius + (b.kind === 'lava_core_boss' ? 40 : 22)
   b.x = Math.max(w.left + margin, Math.min(w.right - margin, b.x))
   b.y = Math.max(w.surface + margin + 20, Math.min(w.bottom - margin, b.y))
 }
 
 export function updateBoss(s: GameState, dt: number) {
   const b = s.boss
-  if (!b || !Number.isFinite(dt) || dt <= 0) return
+  if (!b || s.ultimateRemaining > 0 || !Number.isFinite(dt) || dt <= 0) return
   // Keep patrol, lunges and timers on the same clock across frames and saves.
   const elapsed = (b.stepRemainder ?? 0) + dt
   const steps = Math.floor(elapsed / BOSS_STEP + 1e-9)
@@ -559,62 +665,84 @@ function stepBoss(s: GameState, b: BossState, dt: number) {
   b.stunTimer -= stun
   dt -= stun
   if (dt <= 0) return
+  b.stealCooldown = Math.max(0, b.stealCooldown - dt)
+  if (b.stealCooldown < 1e-9) b.stealCooldown = 0
   if (b.kind === 'mole_king') {
-    b.stealCooldown = Math.max(0, b.stealCooldown - dt)
     if (!b.stealCooldown) {
-      // Zero cooldown means a lunge is in progress, including after a reload.
-      let nearest: MineItem | undefined
-      let distance = Infinity
+      // Zero cooldown encodes a lunge, including across save/resume.
+      let target: MineItem | undefined
       for (const item of s.items) {
-        if (!item.active || item === s.hook.grabbedItem || !item.kind.startsWith('gold_')) continue
-        const d = Math.hypot(item.x - b.x, item.y - b.y)
-        if (d < distance) {
-          nearest = item
-          distance = d
-        }
+        if (!item.active || item === s.hook.grabbedItem) continue
+        if (!item.kind.startsWith('gold_') && item.kind !== 'diamond') continue
+        if (!target || item.value > target.value) target = item
       }
-      if (nearest) {
+      if (target) {
+        const distance = Math.hypot(target.x - b.x, target.y - b.y)
         const step = 440 * s.world.moleSpeed * dt
         const progress = Math.min(1, step / Math.max(1, distance))
-        b.x += (nearest.x - b.x) * progress
-        b.y += (nearest.y - b.y) * progress
+        b.x += (target.x - b.x) * progress
+        b.y += (target.y - b.y) * progress
         clampBoss(b, s.world)
-        if (distance <= step + b.radius + nearest.radius) {
-          nearest.active = false
-          b.bounty += nearest.value
-          popup(s, b, `偷金 +$${nearest.value}`, '#ffa86b')
-          b.stealCooldown = 7
+        if (distance <= step + b.radius + target.radius) {
+          target.active = false
+          b.bounty += Math.floor(target.value / 2)
+          s.timeLeft = Math.max(0, s.timeLeft - 2)
+          popup(s, b, '🐭 偷金 -2s!', '#ffa86b')
+          b.stealCooldown = 6
         }
         return
       }
-      b.stealCooldown = 7
+      b.stealCooldown = 6
     }
-  } else b.orbitAngle = (b.orbitAngle + dt * 1.7) % (Math.PI * 2)
+  } else {
+    b.orbitAngle = (b.orbitAngle + dt * 1.7) % (Math.PI * 2)
+    if (!b.stealCooldown) {
+      b.stealCooldown = 8
+      const gold = s.items.filter(
+        (i) =>
+          i.active &&
+          i !== s.hook.grabbedItem &&
+          (i.kind === 'gold_small' || i.kind === 'gold_medium'),
+      )
+      if (gold.length) {
+        const roll = randomStream(`${s.dailyDay ?? s.seed}:L${s.level}:petrify:${gold.length}`)()
+        const target = gold[Math.floor(roll * gold.length)]
+        const rock = makeItem('cursed_rock', target.x, target.y)
+        rock.radius = Math.min(
+          target.radius,
+          rock.radius + (s.world.orientation === 'portrait' ? 2 : 0),
+        )
+        Object.assign(target, rock)
+        popup(s, target, '🌋 熔岩石化！', '#ffb96a')
+      }
+    }
+  }
   const next = b.x + b.vx * dt
   b.x = next
   clampBoss(b, s.world)
   if (next !== b.x) b.vx *= -1
 }
 
-function hitBoss(s: GameState) {
+function hitBoss(s: GameState, snipe = false) {
   const b = s.boss
   if (!b) return
   b.hp--
-  b.shieldAngles.pop()
   b.hitFlash = 0.22
   b.stunTimer = 0.8
-  chargeUltimate(s, 15)
+  chargeUltimate(s, snipe ? 30 : 15)
+  if (snipe) announceSnipe(s, b)
   s.sounds.push('bossHit')
   const kind = b.kind === 'mole_king' ? 'gold_medium' : b.hp % 2 ? 'diamond' : 'mythril'
-  const value = ITEMS[kind].value
+  const value = boostedPayout(s, ITEMS[kind].value, snipe)
   const name = kind === 'gold_medium' ? '金块' : kind === 'diamond' ? '钻石' : '秘银'
   credit(s, value)
   popup(s, b, `${name} +$${value}`)
   burst(s, b, kind === 'gold_medium' ? 'gold' : 'gem')
   s.shake = Math.max(s.shake, 0.16)
   if (b.hp > 0) return
-  credit(s, b.bounty)
-  popup(s, { x: b.x, y: b.y - 48 }, `首领赏金 +$${b.bounty}`, '#fffaaa')
+  const bounty = Math.round(b.bounty * (snipe ? 1.4 : 1))
+  credit(s, bounty)
+  popup(s, { x: b.x, y: b.y - 48 }, `首领赏金 +$${bounty}`, '#fffaaa')
   s.boss = null
   s.bossDefeated = true
   s.bossesDefeatedCount++
@@ -645,10 +773,15 @@ export function castUltimate(s: GameState): boolean {
       collect(s, item, item)
     }
   } else {
+    if (s.hook.grabbedItem?.kind === 'cursed_rock') {
+      shatterRock(s, s.hook.grabbedItem, 0)
+      s.hook.grabbedItem = null
+    }
     const payout = s.perks.midas_touch || hasSynergy(s.perks, 'chain_nuke') ? 1 : 0
     for (const item of s.items) {
       if (!item.active || item === s.hook.grabbedItem) continue
       if (item.kind.startsWith('rock_')) shatterRock(s, item, payout)
+      if (item.kind === 'cursed_rock') shatterRock(s, item, 0)
       if (item.kind === 'frozen_chest' && item.iceIntact) {
         item.iceIntact = false
         burst(s, item, 'ice')

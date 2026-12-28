@@ -67,7 +67,9 @@ export function rollLevelEvent(
   return events[Math.min(events.length - 1, Math.floor(((roll - 0.12) / 0.88) * events.length))]
 }
 
-export function levelSeconds(
+export const MAX_LEVEL_SECONDS = 85
+
+export function uncappedLevelSeconds(
   event: LevelEvent,
   hourglass = 0,
   biome?: BiomeId,
@@ -88,5 +90,12 @@ export function levelSeconds(
     (biome === 'frost_tomb' ? 4 : 0) +
     Math.min(30, 2 * overdrive) +
     10 * Math.min(prism, RELICS.chrono_prism.maxStack)
+  )
+}
+
+export function levelSeconds(...args: Parameters<typeof uncappedLevelSeconds>) {
+  return Math.min(
+    args[0] === 'treasure_bonus' ? 50 : MAX_LEVEL_SECONDS,
+    uncappedLevelSeconds(...args),
   )
 }

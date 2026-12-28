@@ -1,5 +1,27 @@
 import { makeItem } from './items.ts'
+import { LANDSCAPE, PORTRAIT, remapItem } from './world.ts'
 import type { LevelEvent, LevelConfig, MineItem, MineItemKind } from '../types/game'
+
+export function isBossLevel(level: number): boolean {
+  return Number.isInteger(level) && level >= 10 && level % 10 === 0
+}
+
+export const round50 = (value: number) => Math.round(value / 50) * 50
+
+const earlyTargets = [900, 1250, 1650, 2100, 2500, 3100, 3800, 4600, 5600, 7200]
+
+// The bonus event waives the actual goal, but its base still prices the shop.
+export function targetDeltaForLevel(level: number) {
+  const base =
+    level <= 10
+      ? earlyTargets[level - 1]
+      : level <= 20
+        ? round50(7200 * 1.14 ** (level - 10))
+        : level <= 30
+          ? round50(26700 * 1.18 ** (level - 20))
+          : Math.min(200_000_000, round50(139750 * 1.22 ** (level - 30)))
+  return isBossLevel(level) ? round50(base * 1.2) : base
+}
 
 // Layout keys keep the hand-placed rows easy to adjust in world coordinates.
 const symbols = {
@@ -19,16 +41,11 @@ const symbols = {
 } as const
 type Placement = [keyof typeof symbols, number, number]
 
-function map(
-  level: number,
-  name: string,
-  targetDelta: number,
-  ...layout: Placement[]
-): LevelConfig {
+function map(level: number, name: string, ...layout: Placement[]): LevelConfig {
   return {
     level,
     name,
-    targetDelta,
+    targetDelta: targetDeltaForLevel(level),
     seconds: 60,
     items: layout.map(([k, x, y]) => makeItem(symbols[k], x, y)),
   }
@@ -42,7 +59,6 @@ export const LEVELS: LevelConfig[] = [
   map(
     1,
     '暖阳浅滩',
-    850,
     ['s', 153, 218],
     ['g', 331, 245],
     ['s', 605, 224],
@@ -63,7 +79,6 @@ export const LEVELS: LevelConfig[] = [
   map(
     2,
     '双峰谷',
-    1150,
     ['g', 120, 237],
     ['r', 320, 254],
     ['s', 486, 233],
@@ -84,7 +99,6 @@ export const LEVELS: LevelConfig[] = [
   map(
     3,
     '红岩隧道',
-    1450,
     ['s', 211, 225],
     ['g', 403, 245],
     ['r', 582, 219],
@@ -106,7 +120,6 @@ export const LEVELS: LevelConfig[] = [
   map(
     4,
     '蓝晶河床',
-    1750,
     ['g', 145, 222],
     ['R', 301, 256],
     ['r', 529, 242],
@@ -128,7 +141,6 @@ export const LEVELS: LevelConfig[] = [
   map(
     5,
     '地鼠驿站',
-    2050,
     ['s', 80, 239],
     ['m', 292, 229],
     ['g', 530, 250],
@@ -150,7 +162,6 @@ export const LEVELS: LevelConfig[] = [
   map(
     6,
     '火药仓库',
-    2300,
     ['g', 171, 237],
     ['t', 276, 233],
     ['g', 420, 263],
@@ -174,7 +185,6 @@ export const LEVELS: LevelConfig[] = [
   map(
     7,
     '断层矿脉',
-    2600,
     ['R', 164, 252],
     ['g', 330, 231],
     ['s', 496, 249],
@@ -197,7 +207,6 @@ export const LEVELS: LevelConfig[] = [
   map(
     8,
     '回声井',
-    2900,
     ['g', 130, 225],
     ['m', 342, 232],
     ['g', 624, 224],
@@ -222,7 +231,6 @@ export const LEVELS: LevelConfig[] = [
   map(
     9,
     '流火峡谷',
-    3200,
     ['b', 102, 242],
     ['g', 239, 227],
     ['r', 458, 248],
@@ -245,7 +253,6 @@ export const LEVELS: LevelConfig[] = [
   map(
     10,
     '赤霞主脉',
-    3500,
     ['g', 94, 238],
     ['M', 301, 225],
     ['t', 538, 233],
@@ -263,7 +270,10 @@ export const LEVELS: LevelConfig[] = [
     ['M', 207, 509],
     ['b', 383, 530],
     ['d', 573, 506],
-    ['g', 881, 528],
+    ['d', 881, 528],
+    ['d', 305, 585],
+    ['d', 725, 505],
+    ['d', 355, 375],
     ['d', 70, 597],
     ['a', 477, 583],
     ['f', 701, 577],
@@ -322,7 +332,7 @@ export function generateEndlessLevel(levelNumber: number, layoutRng?: () => numb
     name: levelName(levelNumber),
     seconds: 60,
     items,
-    targetDelta: Math.min(4700, 3500 + 100 * (levelNumber - 10)),
+    targetDelta: targetDeltaForLevel(levelNumber),
   }
 }
 
@@ -369,5 +379,39 @@ export function populateLevel(
       makeItem('mythril', mirror ? 360 : 600, 166),
     )
   }
+  if (config.level >= 6 && event !== 'treasure_bonus') addHazards(items, config.level, rng)
   return items
+}
+
+// Check both profiles before placement, including each mole's entire patrol.
+// A seeded starting cell and a bounded scan also work with a constant test RNG.
+function addHazards(items: MineItem[], level: number, rng: () => number) {
+  const portrait = (item: MineItem) => {
+    const copy = { ...item }
+    remapItem(copy, LANDSCAPE, PORTRAIT)
+    return copy
+  }
+  const mobile = items.map(portrait)
+  const clear = (ore: MineItem, others: MineItem[], patrol: number) =>
+    others.every((i) => {
+      const dx = Math.max(0, Math.abs(ore.x - i.x) - (i.vx ? patrol : 0))
+      return Math.hypot(dx, ore.y - i.y) > ore.radius + i.radius + 6
+    })
+  const count = level < 10 ? 1 : rng() < 0.5 ? 2 : 3
+  const first = rng() < 0.5 ? 0 : 1
+  for (let n = 0; n < count; n++) {
+    const kind = (first + n) % 2 ? 'jammer_ore' : 'cursed_rock'
+    const cells = 36 * 17
+    const start = Math.floor(rng() * cells)
+    for (let j = 0; j < cells; j++) {
+      const pos = (start + j * 101) % cells
+      const ore = makeItem(kind, 60 + (pos % 36) * 24, 202 + Math.floor(pos / 36) * 25)
+      if (!clear(ore, items, LANDSCAPE.patrol)) continue
+      const mapped = portrait(ore)
+      if (!clear(mapped, mobile, PORTRAIT.patrol)) continue
+      items.push(ore)
+      mobile.push(mapped)
+      break
+    }
+  }
 }

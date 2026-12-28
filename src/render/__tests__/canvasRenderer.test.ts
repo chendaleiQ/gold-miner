@@ -51,7 +51,14 @@ it.each([LANDSCAPE, PORTRAIT])(
       renderer.draw(s, 0.05)
       expect(addColorStop).toHaveBeenCalledWith(0, BIOMES[s.biome].soil[0])
     }
-    expect(ctx.setLineDash).not.toHaveBeenCalled()
+    // The jammer's ring has its own dash pattern, independent of the laser.
+    expect(ctx.setLineDash).not.toHaveBeenCalledWith([1, 13])
+    ctx.setLineDash.mockClear()
+    s.items = [makeItem('jammer_ore', world.width / 2, 380)]
+    renderer.draw(s, 0.05)
+    expect(ctx.setLineDash.mock.calls).toEqual([[[5, 5]], [[]]])
+    ctx.setLineDash.mockClear()
+    s.items = []
     s.perks.laser_sight = 1
     s.feverRemaining = 4
     renderer.draw(s, 0.05)

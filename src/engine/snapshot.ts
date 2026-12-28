@@ -1,5 +1,12 @@
 // Shared with the Node 24 server. Runtime imports need explicit extensions.
-import { BIOMES, biomeForLevel, LEVEL_EVENTS, levelSeconds } from '../config/biomes.ts'
+import {
+  BIOMES,
+  biomeForLevel,
+  LEVEL_EVENTS,
+  levelSeconds,
+  uncappedLevelSeconds,
+  MAX_LEVEL_SECONDS,
+} from '../config/biomes.ts'
 import {
   BOSS_STEP,
   RELICS,
@@ -8,6 +15,7 @@ import {
   bossKindForLevel,
   bossHpForLevel,
   isValidRelicId,
+  shieldAnglesForLevel,
 } from '../config/bosses.ts'
 import { MINERS, ULTIMATES, isValidMinerId } from '../config/miners.ts'
 import { isValidContractId } from '../config/contracts.ts'
@@ -33,7 +41,7 @@ import type {
 
 type SavedPhase = Exclude<GamePhase, 'title' | 'gameOver' | 'dailyComplete'>
 type SavedItem = MineItem & { id: number; facing: number; patrolMinX: number; patrolMaxX: number }
-interface RunProgress extends Partial<RunAbilities> {
+export interface RunProgress extends Partial<RunAbilities> {
   version: 1
   biome?: BiomeId
   levelEvent?: LevelEvent
@@ -108,6 +116,25 @@ export function validRecord(score: unknown, level: unknown) {
 
 function validAbilities(s: RunProgress) {
   if (s.minerId !== undefined && !isValidMinerId(s.minerId)) return false
+  for (const n of [s.shopRerolls, s.perkRerolls, s.comboShieldCharges])
+    if (n !== undefined && !count(n)) return false
+  for (const flag of [s.bountyVoucherActive, s.jammerActive])
+    if (flag !== undefined && typeof flag !== 'boolean') return false
+  if (s.hookFlightTime !== undefined && !between(s.hookFlightTime, 0, MAX_LEVEL_SECONDS))
+    return false
+  const offer = s.shopPerkOffer
+  if (
+    offer != null &&
+    (s.phase !== 'shop' ||
+      s.level < 3 ||
+      typeof offer.id !== 'string' ||
+      !Object.hasOwn(PERKS, offer.id) ||
+      !count(offer.price) ||
+      offer.price < 150 ||
+      typeof offer.bought !== 'boolean' ||
+      (!offer.bought && (s.perks?.[offer.id] ?? 0) >= PERKS[offer.id].max))
+  )
+    return false
   const { relics = {}, relicChoices = [], boss: b } = s
   if (!relics || typeof relics !== 'object' || Array.isArray(relics)) return false
   for (const [id, stacks] of Object.entries(relics)) {
@@ -161,6 +188,7 @@ function validAbilities(s: RunProgress) {
     between(b.x, w.left + b.radius, w.right - b.radius) &&
     between(b.y, w.surface + b.radius, w.bottom - b.radius) &&
     between(b.vx, -1000, 1000) &&
+    (b.simAccum === undefined || (between(b.simAccum, 0, BOSS_STEP) && b.simAccum < BOSS_STEP)) &&
     (b.stepRemainder === undefined ||
       (between(b.stepRemainder, 0, BOSS_STEP) && b.stepRemainder < BOSS_STEP)) &&
     between(b.hitFlash, 0, 1) &&
@@ -168,15 +196,27 @@ function validAbilities(s: RunProgress) {
     between(b.stealCooldown, 0, 10) &&
     between(b.orbitAngle, 0, Math.PI * 2) &&
     Array.isArray(b.shieldAngles) &&
-    b.shieldAngles.length === (b.kind === 'mole_king' ? 0 : b.hp) &&
+    (b.kind === 'mole_king'
+      ? b.shieldAngles.length === 0
+      : b.shieldAngles.length === shieldAnglesForLevel(s.level).length ||
+        (s.hookFlightTime === undefined && b.shieldAngles.length === b.hp)) &&
     b.shieldAngles.every((a) => between(a, 0, Math.PI * 2))
   )
 }
 
 // Shared by the local serializer, legacy hydration and the server's allowlist.
-export function copyAbilities(s: Partial<RunAbilities>): RunAbilities {
+export function copyAbilities(s: Partial<RunAbilities> & { level: number }): RunAbilities {
   const b = s.boss
+  const offer = s.shopPerkOffer
+  const oldLava = b?.kind === 'lava_core_boss' && s.hookFlightTime === undefined
   return {
+    shopRerolls: s.shopRerolls ?? 0,
+    perkRerolls: s.perkRerolls ?? 0,
+    shopPerkOffer: offer ? { id: offer.id, price: offer.price, bought: offer.bought } : null,
+    comboShieldCharges: s.comboShieldCharges ?? 0,
+    bountyVoucherActive: s.bountyVoucherActive ?? false,
+    jammerActive: s.jammerActive ?? false,
+    hookFlightTime: s.hookFlightTime ?? 0,
     minerId: s.minerId ?? 'veteran',
     relics: { ...s.relics },
     relicChoices: [...(s.relicChoices ?? [])],
@@ -195,11 +235,12 @@ export function copyAbilities(s: Partial<RunAbilities>): RunAbilities {
           hp: b.hp,
           maxHp: b.maxHp,
           bounty: b.bounty,
+          simAccum: b.simAccum ?? 0,
           stepRemainder: b.stepRemainder ?? 0,
           stunTimer: b.stunTimer,
-          stealCooldown: b.stealCooldown,
+          stealCooldown: oldLava ? 8 : b.stealCooldown,
           orbitAngle: b.orbitAngle,
-          shieldAngles: [...b.shieldAngles],
+          shieldAngles: oldLava ? shieldAnglesForLevel(s.level) : [...b.shieldAngles],
           hitFlash: b.hitFlash,
         }
       : null,
@@ -210,6 +251,21 @@ export function copyAbilities(s: Partial<RunAbilities>): RunAbilities {
     runBlasts: s.runBlasts ?? 0,
     runChests: s.runChests ?? 0,
   }
+}
+
+function savedTimeLimit(s: RunProgress, legacy = false) {
+  const seconds = legacy ? uncappedLevelSeconds : levelSeconds
+  const duration = seconds(
+    s.levelEvent ?? 'none',
+    s.perks?.time_hourglass,
+    s.biome,
+    s.perks?.clockwork_overdrive,
+    s.relics?.chrono_prism,
+  )
+  // A signed contract in the shop only affects the upcoming mine.
+  return s.phase !== 'shop' && s.activeContract === 'greed_pact'
+    ? Math.max(15, duration - 12)
+    : duration
 }
 
 function validProgress(s: SaveSlotSnapshot | DailySnapshot) {
@@ -249,17 +305,7 @@ function validProgress(s: SaveSlotSnapshot | DailySnapshot) {
       (id) =>
         typeof id === 'string' && Object.hasOwn(PERKS, id) && (perks[id] ?? 0) < PERKS[id].max,
     ) &&
-    between(
-      s.timeRemaining,
-      0,
-      levelSeconds(
-        s.levelEvent ?? 'none',
-        perks.time_hourglass,
-        s.biome,
-        perks.clockwork_overdrive,
-        s.relics?.chrono_prism,
-      ),
-    )
+    between(s.timeRemaining, 0, savedTimeLimit(s, s.hookFlightTime === undefined))
   )
 }
 
@@ -288,8 +334,9 @@ function validRun(s: SaveSlotSnapshot | DailySnapshot) {
     !count(s.level) ||
     s.level < 1 ||
     (s.mode !== 'daily' && s.level > 9999) ||
+    // Deep daily runs can accumulate more than the classic server's save limit.
     ![s.score, s.earned, s.targetScore, s.levelStartScore].every(
-      (value) => count(value) && value <= SNAPSHOT_MAX_SCORE,
+      (value) => count(value) && (s.mode === 'daily' || value <= SNAPSHOT_MAX_SCORE),
     ) ||
     ![s.collected, s.survey, s.seed, s.dynamiteCount].every(count) ||
     (s.targetScore < 1 && s.levelEvent !== 'treasure_bonus') ||
@@ -298,7 +345,9 @@ function validRun(s: SaveSlotSnapshot | DailySnapshot) {
     !validAbilities(s) ||
     !validProgress(s) ||
     !between(s.introTimer, 0, 1.8) ||
-    !SHOP_ITEMS.every(({ id }) => id === 'dynamite' || typeof s.upgrades?.[id] === 'boolean')
+    !(['strength', 'clover', 'rock_book', 'diamond_polish'] as const).every(
+      (id) => typeof s.upgrades?.[id] === 'boolean',
+    )
   )
     return false
 
@@ -317,6 +366,8 @@ function validRun(s: SaveSlotSnapshot | DailySnapshot) {
         (i.kind !== 'frozen_chest' || between(i.value, 750, 1200)) &&
         (i.kind !== 'mimic_chest' || between(i.value, 900, 1400)) &&
         (i.kind !== 'mythril' || i.value === 850) &&
+        (i.kind !== 'cursed_rock' || i.value === 0) &&
+        (i.kind !== 'jammer_ore' || i.value === 260) &&
         between(i.x, 0, w.width) &&
         between(i.y, w.surface, w.height) &&
         between(i.homeX, 0, w.width) &&
@@ -399,6 +450,7 @@ function cleanProgress(s: RunProgress): RunProgress {
   return {
     version: 1,
     ...copyAbilities(s),
+    jammerActive: s.items.some((i) => i.active && i.kind === 'jammer_ore'),
     biome: s.biome ?? biomeForLevel(s.level),
     levelEvent: s.levelEvent ?? 'none',
     perks: { ...s.perks },
@@ -422,7 +474,7 @@ function cleanProgress(s: RunProgress): RunProgress {
     collected: s.collected,
     survey: s.survey,
     seed: s.seed,
-    timeRemaining: s.timeRemaining,
+    timeRemaining: Math.min(s.timeRemaining, savedTimeLimit(s)),
     introTimer: s.introTimer,
     dynamiteCount: s.dynamiteCount,
     hasLaunched: s.hasLaunched,

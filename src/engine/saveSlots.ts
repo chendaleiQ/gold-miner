@@ -46,6 +46,7 @@ function snapshotProgress(
   return {
     version: 1,
     ...copyAbilities(s),
+    jammerActive: s.items.some((i) => i.active && i.kind === 'jammer_ore'),
     biome: s.biome,
     levelEvent: s.levelEvent,
     perks: { ...s.perks },
@@ -110,6 +111,7 @@ export function restoreStateFromSnapshot(
   const s: GameState = {
     ...initial,
     ...copyAbilities(snap),
+    jammerActive: items.some((i) => i.active && i.kind === 'jammer_ore'),
     highScore: highScore ?? initial.highScore,
     activeSlotId: snap.slotId,
     mode: snap.mode ?? 'classic',

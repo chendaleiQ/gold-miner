@@ -248,7 +248,7 @@ describe('天赋和采矿', () => {
     expect(s.items[0]).toBe(held)
     expect(s.items.slice(0, 4).map((i) => i.active)).toEqual([false, false, false, true])
     expect(excluded.every((i) => i.active)).toBe(true)
-    expect(s.money).toBe(720 + 99 + 720)
+    expect(s.money).toBe(1008 + 99 + 720)
     expect(s.magnetArcs).toHaveLength(2)
     expect(s.sounds).toContain('magnetPull')
     expect(s.collected).toBe(3)
@@ -325,7 +325,7 @@ describe('天赋和采矿', () => {
     expect(s.hitStop).toBeGreaterThan(0)
     expect(s.particles.length).toBeGreaterThan(20)
     tickGame(s, 8)
-    expect(s.money).toBe(850)
+    expect(s.money).toBe(1190)
   })
 })
 
@@ -363,7 +363,7 @@ describe('地图事件和每日挑战', () => {
     for (const kind of ['diamond', 'mole_diamond'] as const) {
       const s = playing()
       s.levelEvent = 'diamond_rush'
-      expect(deliver(s, kind)).toBe(ITEMS[kind].value * 1.8)
+      expect(deliver(s, kind)).toBe(Math.round(ITEMS[kind].value * 1.8 * 1.4))
     }
     const s = playing()
     s.items = populateLevel(config, 'mole_frenzy', () => 0)
@@ -385,7 +385,7 @@ describe('地图事件和每日挑战', () => {
     expect(s.items[1].active).toBe(false)
     s.levelEvent = 'golden_blitz'
     expect(deliver(s, 'rock_small')).toBe(64)
-    expect(deliver(s, 'mythril')).toBe(1360)
+    expect(deliver(s, 'mythril')).toBe(1904)
     launchHook(s)
     updateHookMovement(s, 0.1, s.world)
     expect(s.hook.length - REST).toBeGreaterThan(56)
@@ -584,7 +584,7 @@ describe('叠加强化', () => {
     for (const kind of ['mole', 'mole_diamond', 'mimic_chest'] as const) {
       const s = playing()
       s.perks.bounty_hunter = rank
-      expect(deliver(s, kind)).toBe(Math.round(ITEMS[kind].value * factor))
+      expect(deliver(s, kind)).toBe(Math.round(Math.round(ITEMS[kind].value * factor) * (kind === 'mimic_chest' ? 1 : 1.4)))
       expect(s.feverMeter).toBe(40)
     }
   })
@@ -658,7 +658,7 @@ describe('叠加强化', () => {
     const s = playing()
     s.perks = { gold_mastery: rank, clockwork_overdrive: rank }
     startLevel(s, 1)
-    expect(s.timeLeft).toBe(60 + Math.min(30, rank * 2))
+    expect(s.timeLeft).toBe(Math.min(85, 60 + rank * 2))
     tickGame(s, 2)
     s.items = []
     launchHook(s)
@@ -671,7 +671,8 @@ describe('叠加强化', () => {
       s.survey = 0
       const base = kind === 'gold_medium' ? 275 : ITEMS[kind].value
       const factor = kind === 'rock_small' ? 1 : 1 + 0.12 * rank
-      expect(deliver(s, kind)).toBe(Math.round(base * factor) + 35 * rank)
+      const snipe = kind === 'diamond' || kind === 'mythril' ? 1.4 : 1
+      expect(deliver(s, kind)).toBe(Math.round((Math.round(base * factor) + 35 * rank) * snipe))
     }
   })
 })
@@ -696,9 +697,9 @@ describe('事件与矿区特性', () => {
     expect(deliver(s, 'gold_small')).toBe(99)
     s.biome = 'crystal_cavern'
     s.combo = 0
-    expect(deliver(s, 'diamond')).toBe(828)
+    expect(deliver(s, 'diamond')).toBe(Math.round(828 * 1.4))
     s.combo = 0
-    expect(deliver(s, 'mythril')).toBe(978)
+    expect(deliver(s, 'mythril')).toBe(Math.round(978 * 1.4))
     s.biome = 'frost_tomb'
     s.combo = 0
     s.perks.frost_breaker = 1
@@ -729,7 +730,7 @@ describe('事件与矿区特性', () => {
     expect(market.slice(config.items.length).map((i) => i.kind)).toEqual(['diamond', 'mythril'])
     const s = playing()
     s.levelEvent = 'heavy_vein'
-    expect(deliver(s, 'mythril')).toBe(1233)
+    expect(deliver(s, 'mythril')).toBe(Math.round(1233 * 1.4))
     s.combo = 0
     s.levelEvent = 'chest_vault'
     expect(deliver(s, 'mimic_chest')).toBe(1350)
@@ -757,7 +758,7 @@ describe('事件与矿区特性', () => {
     updateHookMovement(s, 2, s.world)
     expect(s.items.map((i) => i.active)).toEqual([false, false, true, true])
     expect(s.collected).toBe(2)
-    expect(s.money).toBe(819)
+    expect(s.money).toBe(1008 + 99)
   })
 
   it('狂热派对初始半槽，充能和收益增强', () => {
@@ -773,6 +774,6 @@ describe('事件与矿区特性', () => {
     expect(s.feverMeter).toBe(82)
     deliver(s, 'diamond')
     expect(s.feverRemaining).toBe(8)
-    expect(deliver(s, 'diamond')).toBe(Math.round(720 * 1.2 * 2.3))
+    expect(deliver(s, 'diamond')).toBe(Math.round(Math.round(720 * 1.2 * 2.3) * 1.4))
   })
 })

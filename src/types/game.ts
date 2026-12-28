@@ -68,7 +68,10 @@ export type MineItemKind =
   | 'frozen_chest'
   | 'mimic_chest'
   | 'mythril'
-export type ShopItemId = 'dynamite' | 'strength' | 'clover' | 'rock_book' | 'diamond_polish'
+  | 'cursed_rock'
+  | 'jammer_ore'
+export type ShopBoostId = 'strength' | 'clover' | 'rock_book' | 'diamond_polish'
+export type ShopItemId = 'dynamite' | ShopBoostId | 'combo_shield' | 'bounty_voucher'
 export interface ShopItem {
   id: ShopItemId
   name: string
@@ -119,7 +122,7 @@ export interface FloatingText extends Point {
   life: number
   color: string
 }
-export type PlayerUpgrades = Record<Exclude<ShopItemId, 'dynamite'>, boolean>
+export type PlayerUpgrades = Record<ShopBoostId, boolean>
 export interface HighScoreRecord {
   score: number
   level: number
@@ -167,8 +170,13 @@ export type SoundEvent =
   | 'ultimateCast'
   | 'contractSign'
   | 'relicPick'
+  | 'snipe'
+  | 'curse'
+  | 'shieldBlock'
+  | 'reroll'
 
 export interface BossState extends Point {
+  simAccum?: number
   stepRemainder?: number
   kind: BossKind
   radius: number
@@ -184,6 +192,13 @@ export interface BossState extends Point {
 }
 
 export interface RunAbilities {
+  shopRerolls: number
+  perkRerolls: number
+  shopPerkOffer: { id: PerkId; price: number; bought: boolean } | null
+  comboShieldCharges: number
+  bountyVoucherActive: boolean
+  jammerActive: boolean
+  hookFlightTime: number
   minerId: MinerId
   relics: Relics
   relicChoices: RelicId[]

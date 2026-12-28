@@ -36,9 +36,9 @@ describe('boss progression', () => {
       .toEqual([4, 4, 4, 5, 6, 6])
   })
 
-  it('scales the bounty from 1200 to 50000', () => {
+  it('rounds 55% of the new target to the nearest 50', () => {
     expect([1, 10, 20, 280, 290, 10000].map(bossRewardForLevel))
-      .toEqual([1200, 1200, 3000, 49800, 50000, 50000])
+      .toEqual([500, 4750, 17650, 132000000, 132000000, 132000000])
   })
 })
 

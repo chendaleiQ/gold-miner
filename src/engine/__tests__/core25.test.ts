@@ -95,7 +95,7 @@ describe('矿工和协同', () => {
     expect(playing().dynamiteCount).toBe(2)
     const s = playing('demolitionist')
     expect(s).toMatchObject({ perks: { tnt_salvage: 1 }, dynamiteCount: 2 })
-    expect(deliver(s, 'diamond')).toBe(Math.round(720 * 0.92))
+    expect(deliver(s, 'diamond')).toBe(Math.round(Math.round(720 * 0.92) * 1.4))
     startLevel(s, 2)
     expect(s.dynamiteCount).toBe(3)
   })
@@ -178,7 +178,7 @@ describe('矿工和协同', () => {
     shoot(s)
     expect(s.hook.grabbedItem).toBe(s.items[2])
     updateHookMovement(s, 2, s.world)
-    expect(s.money).toBe(720 * 2 * 2)
+    expect(s.money).toBe(1008 * 2 * 2)
     expect(s.items.slice(0, 2).every((i) => i.active)).toBe(true)
   })
 
@@ -210,8 +210,8 @@ describe('矿工和协同', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5)
     expect(deliver(s, 'rock_small')).toBe(88 * 3)
     expect(s.popups.some((x) => x.text === '点金暴击 ×3!')).toBe(true)
-    expect(deliver(s, 'diamond')).toBe(720)
-    expect(s.ultimateCharge).toBe(39)
+    expect(deliver(s, 'diamond')).toBe(1008)
+    expect(s.ultimateCharge).toBe(24)
   })
 })
 
@@ -223,7 +223,7 @@ describe('首领与遗物', () => {
     expect(s.boss!.bounty).toBe(bossRewardForLevel(level))
     const hp = s.boss!.hp
     defeat(s)
-    expect(s.ultimateCharge).toBe(15 * hp)
+    expect(s.ultimateCharge).toBe(Math.min(100, 30 * hp))
     expect(s.earned).toBe(s.money)
     expect(s.bossesDefeatedCount).toBe(1)
     expect(s.sounds.filter((x) => x === 'bossHit')).toHaveLength(hp)
@@ -277,7 +277,7 @@ describe('首领与遗物', () => {
     }
   })
 
-  it('偷金只吃最近的活跃金块，炸药命中会打断移动', () => {
+  it('地鼠王偷吃价值最高的钻石并扣时，炸药命中会打断移动', () => {
     const s = playing('veteran', 10)
     const boss = s.boss!
     boss.stealCooldown = 0
@@ -287,8 +287,9 @@ describe('首领与遗物', () => {
       makeItem('diamond', boss.x, boss.y),
     ]
     tickGame(s, 0.2)
-    expect(boss.bounty).toBe(1290)
-    expect(s.items.map((i) => i.active)).toEqual([true, false, true])
+    expect(boss.bounty).toBe(bossRewardForLevel(10) + 360)
+    expect(s.timeLeft).toBeCloseTo(57.8)
+    expect(s.items.map((i) => i.active)).toEqual([true, true, false])
     s.items = [makeItem('rock_small', 480, boss.y - 80)]
     shoot(s)
     expect(useDynamite(s)).toBe(true)
@@ -364,16 +365,16 @@ describe('首领与遗物', () => {
     s.combo = 10
     s.perks.crit_hook = 1
     vi.spyOn(Math, 'random').mockReturnValue(0)
-    expect(deliver(s, 'diamond')).toBe(720 * 2.6 * 3)
+    expect(deliver(s, 'diamond')).toBe(Math.round(720 * 2.6 * 3 * 1.4))
     expect(s.feverMeter).toBe(32)
-    expect(s.ultimateCharge).toBeCloseTo((12 + 15) * 1.6)
+    expect(s.ultimateCharge).toBeCloseTo((12 + 15) * 2 * 1.6)
     s.feverMeter = 95
     s.ultimateCharge = 0
     deliver(s, 'diamond')
-    expect(s.ultimateCharge).toBeCloseTo((12 + 15 + 25) * 1.6)
+    expect(s.ultimateCharge).toBe(100)
     expect(s.runFevers).toBe(1)
     startLevel(s, 2)
-    expect(s.ultimateCharge).toBeCloseTo(83.2)
+    expect(s.ultimateCharge).toBe(100)
   })
 })
 
@@ -419,7 +420,7 @@ describe('黑市契约', () => {
     const s = playing()
     s.activeContract = 'glass_hook'
     vi.spyOn(Math, 'random').mockReturnValue(0.349)
-    expect(deliver(s, 'diamond')).toBe(1440)
+    expect(deliver(s, 'diamond')).toBe(2016)
     shoot(s)
     expect(s).toMatchObject({ combo: 0, feverMeter: 0 })
   })
@@ -592,8 +593,8 @@ describe('主动大招和持久化', () => {
     const parsed = parseSnapshot({ ...snap, boss: { ...snap.boss, junk: 'x' } }, 1)!
     expect(parsed.boss).not.toHaveProperty('junk')
     parsed.boss!.shieldAngles.length = 0
-    expect(s.boss!.shieldAngles).toHaveLength(4)
-    expect(snap.boss!.shieldAngles).toHaveLength(4)
+    expect(s.boss!.shieldAngles).toHaveLength(2)
+    expect(snap.boss!.shieldAngles).toHaveLength(2)
   })
 
   it('每日挑战 1 至 25 关禁用 Math.random，地图、首领、遗物、契约及读档一致', () => {

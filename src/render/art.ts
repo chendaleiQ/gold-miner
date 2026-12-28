@@ -1,4 +1,5 @@
 import type { BossState, GameState, MineItemKind } from '../types/game'
+import { shieldStones } from '../config/bosses'
 import { ITEMS } from '../config/items'
 
 export type Ctx = CanvasRenderingContext2D
@@ -101,7 +102,30 @@ export function drawItem(
   c.translate(x, y)
   c.scale(radius / 18, radius / 18)
   oval(c, 0, 5, 17, 14, '#260f2644')
-  if (kind.startsWith('gold') || kind.startsWith('rock')) {
+  if (kind === 'cursed_rock') {
+    path(c, [-18, 4, -13, -11, -2, -18, 13, -12, 18, 2, 10, 15, -7, 17], color, '#0e081c', 3)
+    path(c, [-17, 4, -12, -10, -2, -16, 11, -12, -4, -8], '#584171')
+    path(c, [-6, 15, 6, 7, 16, 1, 10, 14], '#3e285c')
+    c.shadowColor = '#bd23ff'
+    c.shadowBlur = 7 + 3 * Math.sin(t * 4)
+    path(c, [-3, -16, 2, -8, -3, -2, 4, 4, 0, 15], '', highlight, 2.6)
+    path(c, [-15, 2, -9, -3, -3, -2, 8, -5, 14, -1], '', '#fcbeff', 1.6)
+    path(c, [-11, 2, -4, 5, -7, 8, -11, 7], '#fb8afe')
+    path(c, [11, 2, 4, 5, 7, 8, 11, 7], '#fb8afe')
+  } else if (kind === 'jammer_ore') {
+    const pulse = Math.sin(t * 6)
+    c.setLineDash([5, 5])
+    c.lineDashOffset = -t * 22
+    oval(c, 0, 0, 23 + pulse, 23 + pulse, '#11dfff13', color, 1.8)
+    c.setLineDash([])
+    c.shadowBlur = 9 + 4 * pulse
+    c.shadowColor = color
+    path(c, [0, -19, 15, -7, 13, 9, 0, 18, -13, 9, -15, -7], color, '#092040', 3)
+    path(c, [0, -17, 14, -6, 12, 8, 0, 17], highlight)
+    path(c, [-14, -6, -5, -5, 0, 17, -12, 8], '#1071b4')
+    path(c, [14, -6, 6, -4, 0, 17, 12, 8], '#a71b61')
+    path(c, [5, -13, -8, 2, -1, 2, -5, 13, 8, -3, 1, -3], '#fff', '#263751', 1.3)
+  } else if (kind.startsWith('gold') || kind.startsWith('rock')) {
     const gold = kind.startsWith('gold')
     c.rotate(Math.sin(x) * 0.23)
     const shade = gold ? '#e47510' : '#4c435c'
@@ -376,12 +400,15 @@ export function drawBoss(c: Ctx, boss: BossState, t: number) {
     path(c, [-25, 16, -4, -14, 8, 10, 0, 34], '#ffae15')
     path(c, [0, -20, 14, -3, 0, 20, -14, -3], '#fff8a2', '#ffda2d', 4)
     star(c, 0, -3, 9)
-    for (const offset of boss.shieldAngles) {
-      const a = boss.orbitAngle + offset
-      const x = Math.cos(a) * 43,
-        y = Math.sin(a) * 42
-      oval(c, x, y, 12, 12, '#ff9c1d')
-      drawItem(c, 'rock_small', x, y, 10, t)
+    c.setLineDash([3, 7])
+    oval(c, 0, 0, boss.radius + 26, boss.radius + 26, 'transparent', '#ffd88d85', 1.5)
+    c.setLineDash([])
+    for (const stone of shieldStones(boss)) {
+      const x = stone.x - boss.x, y = stone.y - boss.y
+      oval(c, x, y, stone.radius + 2, stone.radius + 2, '#291429', '#ff9f31', 2)
+      drawItem(c, 'rock_small', x, y, stone.radius, t)
+      path(c, [x-7,y-5, x,y-8, x+7,y-5, x+5,y+3, x,y+8, x-5,y+3], '#522b36', '#ffe29a', 2)
+      path(c, [x,y-5, x+4,y-3, x+3,y+2, x,y+5], '#ffac36')
     }
   }
   if (boss.hitFlash > 0) {
@@ -390,6 +417,7 @@ export function drawBoss(c: Ctx, boss: BossState, t: number) {
     c.globalAlpha = 1
   }
   const width = boss.maxHp * 13 + 5
+  if (!mole) c.translate(0, -21)
   rect(c, -width / 2, -71, width, 15, 7, '#291429', '#ffda85')
   for (let i = 0; i < boss.maxHp; i++)
     rect(c, -width / 2 + 4 + i * 13, -67, 10, 7, 3, i < boss.hp ? '#ff5d43' : '#603a4a')

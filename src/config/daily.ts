@@ -20,6 +20,15 @@ export function randomStream(key: string) {
   }
 }
 
+export function dailyShopStream(
+  day: string,
+  level: number,
+  purpose: 'shop_reroll' | 'perk_reroll' | 'shop_perk',
+  index: number,
+) {
+  return randomStream(`daily:${day}:L${level}:${purpose}:${index}`)
+}
+
 export function dailyDraft(day: string, level: number, perks: Perks = {}) {
   return rollPerkChoices(perks, randomStream(`${day}:${level}:perks`))
 }

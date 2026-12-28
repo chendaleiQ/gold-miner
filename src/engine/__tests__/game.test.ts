@@ -96,9 +96,9 @@ describe('摆钩与碰撞', () => {
     expect(s.hook.grabbedItem).toBe(s.items[1])
     expect(s.items[1].active).toBe(false)
     expect(s.money).toBe(0)
-    expect(deliver(s)).toBe(720)
+    expect(deliver(s)).toBe(1008)
     expect(s.hook.grabbedItem).toBeNull()
-    expect(deliver(s)).toBe(720)
+    expect(deliver(s)).toBe(1008)
     expect(s.collected).toBe(1)
   })
   it('重物减速，大力药水加快重物回收', () => {
@@ -143,7 +143,7 @@ describe('收入与商店', () => {
     (k) => {
       const s = grab(k)
       s.upgrades.rock_book = s.upgrades.diamond_polish = true
-      expect(deliver(s)).toBe(s.items[0].value * (k.startsWith('rock') ? 3 : 1.5))
+      expect(deliver(s)).toBe(s.items[0].value * (k.startsWith('rock') ? 3 : 2.1))
     },
   )
   it('幸运草提高大力概率及奖金，已有大力时改发现金', () => {
@@ -258,17 +258,19 @@ describe('爆炸', () => {
     togglePause(s)
     s.dynamiteCount = 0
     expect(useDynamite(s)).toBe(false)
-    expect(deliver(s)).toBe(720)
+    expect(deliver(s)).toBe(1008)
   })
 })
 
 describe('关卡、计时与存档', () => {
-  it('十张手工地图和无尽地图均保留充裕的可采金额', () => {
+  it('十张手工地图保留充裕矿值，无尽地图保留固定矿量并提高目标', () => {
     expect(LEVELS).toHaveLength(10)
     for (let level = 1; level <= 100; level++) {
       const config = LEVELS[level - 1] ?? generateEndlessLevel(level)
       expect(config.level).toBe(level)
-      expect(calculateLevelPotentialValue(config.items)).toBeGreaterThan(config.targetDelta * 1.45)
+      if (level <= 10)
+        expect(calculateLevelPotentialValue(config.items)).toBeGreaterThan(config.targetDelta * 1.45)
+      else expect(calculateLevelPotentialValue(config.items)).toBe(10360)
       for (const i of config.items) {
         expect(i.x - i.radius).toBeGreaterThanOrEqual(0)
         expect(i.x + i.radius).toBeLessThanOrEqual(960)
@@ -316,7 +318,7 @@ describe('关卡、计时与存档', () => {
       makeItem('diamond', 480, 420),
       makeItem('rock_small', 200, 400),
     ]
-    for (const money of [99, 891]) {
+    for (const money of [99, 1208]) {
       expect(launchHook(s)).toBe(true)
       tickGame(s, 1)
       tickGame(s, 2)
@@ -327,15 +329,15 @@ describe('关卡、计时与存档', () => {
     tickGame(s, s.timeLeft)
     expect(s.timeLeft).toBe(0)
     expect(s.phase).toBe('levelClear')
-    expect(s.money).toBe(891)
+    expect(s.money).toBe(1208)
     enterShop(s)
     pickPerk(s, s.perkChoices[0])
     expect(s.phase).toBe('shop')
-    expect(s.money).toBe(891)
+    expect(s.money).toBe(1208)
     advanceFromShop(s)
     expect(s.level).toBe(2)
-    expect(s.money).toBe(891)
-    expect(s.earned).toBe(891)
+    expect(s.money).toBe(1208)
+    expect(s.earned).toBe(1208)
   })
   it('最后一件矿物收回入账后达标，提前过关', () => {
     const s = grab('diamond')
@@ -345,7 +347,7 @@ describe('关卡、计时与存档', () => {
     tickGame(s, 2)
     expect(s.hook.state).toBe('swinging')
     expect(s.hook.grabbedItem).toBeNull()
-    expect(s.money).toBe(720)
+    expect(s.money).toBe(1008)
     expect(s.timeLeft).toBeGreaterThan(0)
     expect(s.phase).toBe('levelClear')
   })
@@ -398,7 +400,7 @@ describe('关卡、计时与存档', () => {
     const s = grab('diamond')
     deliver(s)
     tickGame(s, 0.05)
-    expect(loadHighScore()).toEqual({ score: 720, level: 1 })
+    expect(loadHighScore()).toEqual({ score: 1008, level: 1 })
   })
 })
 
@@ -444,7 +446,7 @@ describe.each([LANDSCAPE, PORTRAIT])('$orientation 矿场', (world) => {
     }
     expect(s.levelEvent).toBe(event)
     expect(s.hook.origin).toEqual({ x: world.width / 2, y: world.surface })
-    expect(calculateLevelPotentialValue(s.items)).toBeGreaterThan(s.target * 1.45)
+    if (level <= 10) expect(calculateLevelPotentialValue(s.items)).toBeGreaterThan(s.target * 1.45)
     for (const [index, item] of s.items.entries()) {
       expect(item.y - item.radius).toBeGreaterThan(world.surface)
       expect(item.y + item.radius).toBeLessThan(world.height)
