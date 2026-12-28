@@ -5,7 +5,7 @@ if [[ -f deploy/.env.local ]]; then set -a; . deploy/.env.local; set +a; fi
 SERVER_HOST="${SERVER_HOST:-tencent-shanghai}"
 SERVER_USER="${SERVER_USER:-ubuntu}"
 SSH_PORT="${SSH_PORT:-22}"
-PUBLIC_URL="${DEPLOY_PUBLIC_URL:-${PUBLIC_URL:-https://codex-reset.opentunnel.asia/gold-miner/}}"
+PUBLIC_URL="${DEPLOY_PUBLIC_URL:-${PUBLIC_URL:-https://gold-miner.opentunnel.asia/}}"
 if [[ "$SERVER_USER" == root ]]; then
   SSH_KEY="${SSH_KEY:-$HOME/.ssh/sketchive_deploy_ed25519}"
   REMOTE_PREFIX=""

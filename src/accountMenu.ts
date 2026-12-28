@@ -1,3 +1,4 @@
+import { track } from './analytics'
 import { ApiError, fetchLeaderboard } from './api/client'
 import type { CloudSync } from './api/cloud'
 
@@ -99,7 +100,10 @@ export function accountMenu(cloud: CloudSync) {
     footer.innerHTML = cloud.auth
       ? '正在查询我的排名…'
       : '<button data-action="account">登录手机号上榜</button>'
-    if (!board.open) board.showModal()
+    if (!board.open) {
+      board.showModal()
+      track('leaderboard_open')
+    }
     ranks.scrollTop = 0
     try {
       await cloud.flush()

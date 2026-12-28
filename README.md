@@ -88,7 +88,7 @@ npm run deploy -- rollback
 
 发布脚本执行类型检查、测试和构建，再从当前工作区打包构建所需文件。服务器在 `/root/gold-miner/releases/` 解包构建，数据库位于 `/root/gold-miner/data/gold-miner.sqlite`。每次切换前做 SQLite 在线备份并校验，保留最近 10 份备份和 5 个版本。新容器在 30 秒内未通过本机健康检查时恢复上一版本。手动回滚仅切换应用，数据库保持现状。
 
-容器仅监听宿主机 `127.0.0.1:8094`。需另行配置 HTTPS 反向代理。默认公网入口为 `https://codex-reset.opentunnel.asia/gold-miner/`，代理需去掉 `/gold-miner/` 前缀，保留末尾斜线并转发静态资源和 API。独立域名可将 `PUBLIC_URL` 改为 `https://gold-miner.opentunnel.asia/`。`DEPLOY_PUBLIC_URL` 可覆盖 `PUBLIC_URL`。脚本在切换后检查公网首页和 `api/health`，公网检查失败时请核对代理配置和服务状态。
+容器仅监听宿主机 `127.0.0.1:8094`。需另行配置 HTTPS 反向代理。默认公网入口为 `https://gold-miner.opentunnel.asia/`。由 Nginx 提供共享的 `/_visit.js` 和 `/_visit`，其余静态资源和 API 转发到游戏容器。旧入口 `https://codex-reset.opentunnel.asia/gold-miner/` 不采集游戏事件。`DEPLOY_PUBLIC_URL` 可覆盖 `PUBLIC_URL`。脚本在切换后检查公网首页和 `api/health`，公网检查失败时请核对代理配置和服务状态。
 
 ## 实现与目录
 

@@ -1,3 +1,4 @@
+import { track } from '../analytics'
 import { createInitialState, saveHighScore } from '../engine/gameState'
 import {
   emptyStore,
@@ -197,6 +198,7 @@ export class CloudSync {
       user: { nickname: name, maskedPhone },
     } = result
     this.apply({ token, nickname: name, maskedPhone, owner }, { ...result, ...result.user })
+    track('cloud_login')
     void this.flush()
   }
 
@@ -324,6 +326,7 @@ export class CloudSync {
             )
               throw new Error('云端存档确认无效')
             this.acknowledge(store, id, reply)
+            if (snapshot) track('save_sync')
           }
           conflicts = 0
         } catch (error) {

@@ -76,3 +76,14 @@ it.each(['.gitignore', '.dockerignore'])(
     }
   },
 )
+
+it('defaults to the standalone game site and preserves local and environment overrides', () => {
+  const file = join(dir, 'deploy/remote-deploy.sh')
+  const setup = readFileSync(file, 'utf8').split('if [[ "$SERVER_USER"')[0]
+  writeFileSync(file, setup + 'printf "%s" "$PUBLIC_URL"')
+  const noOverrides = { PUBLIC_URL: '', DEPLOY_PUBLIC_URL: '' }
+  expect(run('remote-deploy.sh', 'status', noOverrides).stdout).toBe('https://gold-miner.opentunnel.asia/')
+  writeFileSync(join(dir, 'deploy/.env.local'), 'PUBLIC_URL=https://local.invalid/')
+  expect(run('remote-deploy.sh', 'status', noOverrides).stdout).toBe('https://local.invalid/')
+  expect(run('remote-deploy.sh', 'status').stdout).toBe('https://test.invalid/game/')
+})

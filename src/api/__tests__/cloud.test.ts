@@ -82,6 +82,30 @@ describe('cloud progress', () => {
     expect(readAuth()?.owner).toBe(loadSaveStore().owner)
   })
 
+  it('only emits fixed cloud event names after login and a valid save acknowledgement', async () => {
+    const events: unknown[] = []
+    const listen = (event: Event) => events.push((event as CustomEvent).detail)
+    window.addEventListener('site:metric', listen)
+    try {
+      const cloud = new CloudSync(createInitialState(), vi.fn())
+      const fetch = vi.fn()
+        .mockResolvedValueOnce(ok({ ...remote(), user: profile, token: 'PRIVATE' }))
+        .mockResolvedValueOnce(ok({ savedAt: 1234, revision: 1 }))
+        .mockResolvedValueOnce(ok({ revision: 2 }))
+      vi.stubGlobal('fetch', fetch)
+      await cloud.login('13800138000', '矿工甲')
+      expect(events).toEqual(['cloud_login'])
+      saveToSlot(slot(1, 100))
+      await cloud.flush()
+      saveToSlot(slot(1, 1500))
+      vi.useFakeTimers()
+      expect(await cloud.flush()).toEqual({ ok: false })
+      expect(events).toEqual(['cloud_login', 'save_sync'])
+    } finally {
+      window.removeEventListener('site:metric', listen)
+    }
+  })
+
   it('keeps a cloud-only save, the higher remote score and the local level', () => {
     const data = remote()
     data.slots[3] = slot(3, 800)

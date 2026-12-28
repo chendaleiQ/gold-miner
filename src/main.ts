@@ -1,5 +1,6 @@
 import './styles/main.css'
 import { accountDialogs, accountMenu } from './accountMenu'
+import { track } from './analytics'
 import { CloudSync } from './api/cloud'
 import { AUTH_KEY, readAuth } from './api/client'
 import { CanvasRenderer } from './render/canvasRenderer'
@@ -276,6 +277,7 @@ function newRun(slotId: SlotId | null) {
   menu.close()
   startNewGame(state)
   state.activeSlotId = slotId
+  track('game_start')
   autoSave()
 }
 
@@ -284,6 +286,7 @@ function loadRun(id: SlotId) {
   const slot = loadSaveStore().slots[id]
   if (!slot) return renderSlots('存档已不存在')
   Object.assign(state, restoreStateFromSnapshot(slot, state.world, state.highScore))
+  track('game_continue')
   saved(setActiveSlotId(id))
   menu.close()
   lastPanel = ''
@@ -491,6 +494,7 @@ function frame(now: number) {
     const previousBest = state.highScore.score
     const checkpoint = tickGame(state, dt)
     const finished = checkpoint && (state.phase === 'gameOver' || state.phase === 'levelClear')
+    if (finished) track(state.phase === 'levelClear' ? 'level_clear' : 'game_over')
     if (finished || state.highScore.score > previousBest) cloud.submit()
     if (checkpoint || (state.phase === 'playing' && now - lastSave >= 2000)) autoSave(!!finished)
   }
