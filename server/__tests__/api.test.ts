@@ -337,6 +337,23 @@ describe('HTTP', () => {
     expect((await fetch(base + '/missing')).status).toBe(404)
     expect((await fetch(base + '/%zz')).status).toBe(400)
   })
+
+  it('serves .woff2 and .woff font assets with font MIME types, nosniff, and immutable caching', async () => {
+    const dist = path.join(dir, 'dist')
+    mkdirSync(path.join(dist, 'assets'), { recursive: true })
+    writeFileSync(path.join(dist, 'assets/lilita-one.woff2'), Buffer.from('wOF2'))
+    writeFileSync(path.join(dist, 'assets/legacy.woff'), Buffer.from('wOFF'))
+    const woff2 = await fetch(base + '/assets/lilita-one.woff2')
+    expect(woff2.status).toBe(200)
+    expect(woff2.headers.get('content-type')).toBe('font/woff2')
+    expect(woff2.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(woff2.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    const woff = await fetch(base + '/assets/legacy.woff')
+    expect(woff.status).toBe(200)
+    expect(woff.headers.get('content-type')).toBe('font/woff')
+    expect(woff.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(woff.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+  })
 })
 
 describe('session lifecycle', () => {

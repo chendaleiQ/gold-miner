@@ -72,18 +72,20 @@
   position: fixed;
   top: max(6px, env(safe-area-inset-top));
   padding: 6px 14px;
-  border: var(--border-size-1) solid var(--danger);
+  border: 2px solid var(--danger);
   border-radius: var(--radius-control);
   color: var(--text-cream);
-  background: var(--surface-1);
+  background: #3b1719;
   font-size: 13px;
 }
 #game > .meta-toast { bottom: 24%; }
 .meta-toast {
-  padding: 10px 16px;
-  border: var(--border-size-1) solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  background: var(--surface-card);
+  padding: 8px 14px;
+  border: 4px solid transparent;
+  border-image: var(--kenney-panel-wood) 12 / 5px stretch;
+  border-radius: 8px;
+  background-color: var(--surface-card);
+  background-clip: padding-box;
   color: var(--text-cream);
   box-shadow: var(--shadow);
   font-size: 14px;
@@ -93,7 +95,9 @@
 #game:has(#overlay:not([hidden])) > .meta-toast {
   top: 2px;
   bottom: auto;
-  padding-block: 4px;
+  padding-block: 3px;
+  border-width: 2px;
+  border-image-width: 3px;
   font-size: 13px;
   line-height: 20px;
 }
@@ -105,6 +109,7 @@
     top: 1px;
     padding-block: 0;
     border: 0;
+    border-image: none;
     line-height: 16px;
     animation: none;
   }

@@ -1,51 +1,70 @@
 :root {
-  --bg-void: var(--plum-1);
-  --surface-1: var(--plum-2);
-  --surface-2: var(--mauve-4);
-  --surface-card: var(--mauve-3);
-  --border-subtle: var(--mauve-6);
-  --wash: color-mix(in srgb, var(--mauve-12) 8%, transparent);
-  --wash-hover: color-mix(in srgb, var(--mauve-12) 14%, transparent);
-  --scrim: color-mix(in srgb, var(--bg-void) 68%, transparent);
-  --text-cream: var(--orange-12);
-  --text-muted: var(--mauve-11);
-  --gold: var(--amber-9);
-  --mint: var(--mint-9);
-  --danger: var(--red-11);
-  --mint-wash: color-mix(in srgb, var(--mint) 9%, transparent);
-  --danger-wash: color-mix(in srgb, var(--danger) 9%, transparent);
-  --silver: var(--mauve-12);
-  --bronze: var(--orange-11);
+  /* Warm underground mahogany, timber, brass & forged iron mining palette */
+  --bg-void: #1a0f16;
+  --surface-1: #23191f;
+  --surface-card: #2a191e;
+  --surface-2: #372124;
+  --surface-2-hover: #462a2c;
+  --surface-wood-btn: #3d231b;
+  --surface-wood-btn-hover: #4f2f24;
+  --surface-red-btn: #7a231e;
+  --surface-red-btn-hover: #912c26;
+  --border-subtle: #6b4430;
+  --border-brass: #b47b41;
+  --wash: rgba(255, 224, 178, 0.09);
+  --wash-hover: rgba(255, 224, 178, 0.16);
+  --scrim: rgba(16, 8, 12, 0.72);
+  --text-cream: #fff3d6;
+  --text-muted: #d8bea5;
+  --text-espresso: #24120a;
+  --gold: #ffca4b;
+  --gold-soft: #ffe7a3;
+  --mint: #5ee0a8;
+  --danger: #ff8c82;
+  --mint-wash: rgba(94, 224, 168, 0.13);
+  --danger-wash: rgba(255, 140, 130, 0.14);
+  --silver: #e6dfd5;
+  --bronze: #e69d63;
   --radius-chip: var(--radius-2);
   --radius-control: calc(2 * var(--radius-2));
   --radius-panel: var(--radius-3);
   --radius-pill: var(--radius-round);
-  --shadow: var(--shadow-2);
+  --shadow: 0 10px 28px rgba(10, 4, 7, 0.65);
   --ease-enter: var(--ease-out-3);
   --ease-pulse: var(--ease-in-out-2);
-  --font-num: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
-  font-family: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-ui: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-display: 'Lilita One', ui-rounded, var(--font-ui);
+  --font-num: 'Lilita One', ui-rounded, 'SFMono-Regular', Consolas, var(--font-ui);
+  --kenney-panel-corners: url('../assets/kenney/panel_brown_dark_corners_a.png');
+  --kenney-panel-wood: url('../assets/kenney/panel_brown_dark.png');
+  --kenney-panel-iron: url('../assets/kenney/panel_grey_bolts_dark.png');
+  --kenney-btn-brown: url('../assets/kenney/button_brown.png');
+  --kenney-btn-red: url('../assets/kenney/button_red.png');
+  --kenney-round-wood: url('../assets/kenney/round_brown_dark.png');
+  font-family: var(--font-ui);
   color: var(--text-cream);
   background: var(--bg-void);
   color-scheme: dark;
 }
 :root, #game[data-biome="gold_valley"] {
-  --accent: var(--amber-9);
-  --accent-deep: var(--amber-4);
+  --accent: #ffca4b;
+  --accent-deep: #5c3a14;
 }
 #game[data-biome="crystal_cavern"] {
-  --accent: var(--violet-11);
-  --accent-deep: var(--violet-4);
+  --accent: #cfa8ff;
+  --accent-deep: #3d2563;
 }
 #game[data-biome="frost_tomb"] {
-  --accent: var(--cyan-11);
-  --accent-deep: var(--cyan-4);
+  --accent: #7de3f7;
+  --accent-deep: #184457;
 }
 #game[data-biome="lava_core"] {
-  --accent: var(--orange-11);
-  --accent-deep: var(--orange-4);
+  --accent: #ff9e5e;
+  --accent-deep: #5e2614;
 }
-:root, #game { --accent-glow: color-mix(in srgb, var(--accent) 12%, transparent); }
+:root, #game {
+  --accent-glow: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
+}
 
 *, *::before, *::after { box-sizing: border-box; }
 body, h1, h2, h3, p { margin: 0; }
@@ -56,24 +75,44 @@ body, button, input, a {
 button, input, select, textarea { font: inherit; color: inherit; }
 button {
   min-height: 44px;
-  padding: 8px 14px;
+  padding: 6px 14px;
   border: 0;
   border-radius: var(--radius-control);
   background: var(--wash);
   cursor: pointer;
   font-weight: 600;
   line-height: 1.3;
-  transition: transform .1s var(--ease-enter), background-color .15s var(--ease-enter);
+  transition: transform .1s var(--ease-enter), background-color .15s var(--ease-enter), filter .15s var(--ease-enter);
 }
 button:disabled, button[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
-button:enabled:active { transform: scale(.98); }
+button:enabled:active { transform: translateY(1px) scale(.98); }
 :focus-visible { outline: var(--border-size-2) solid var(--mint); outline-offset: 2px; }
 [hidden] { display: none !important; }
-.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
-.ui-icon { width: 20px; height: 20px; flex-shrink: 0; vertical-align: middle; }
+.num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Filled Game-icons.net silhouettes (fill="currentColor", no stroke overrides) */
+.ui-icon {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  vertical-align: middle;
+  fill: currentColor;
+}
 .ui-icon-sm { width: 16px; height: 16px; }
-.ui-icon-lg { width: 24px; height: 24px; }
-.ui-icon-xl { width: 32px; height: 32px; }
+.ui-icon-lg {
+  width: 24px;
+  height: 24px;
+  filter: drop-shadow(0 1px 1px rgba(18, 8, 5, 0.65));
+}
+.ui-icon-xl {
+  width: 32px;
+  height: 32px;
+  filter: drop-shadow(0 2px 2px rgba(18, 8, 5, 0.7));
+}
 
 .btn, .btn-primary, .btn-secondary, .btn-ghost, .btn-danger, .icon-btn {
   display: inline-flex;
@@ -81,19 +120,91 @@ button:enabled:active { transform: scale(.98); }
   justify-content: center;
   gap: 6px;
 }
-.btn-ghost, .icon-btn, .dialog-close { background: transparent; }
-.icon-btn, .dialog-close { width: 44px; min-width: 44px; padding: 0; }
-.btn-primary { background: var(--gold); color: var(--bg-void); font-weight: 700; }
-.btn-danger { background: var(--danger); color: var(--bg-void); }
+
+/* Primary CTA: Kenney notched parchment-wood plaque (#fff1d2 fill + #24120a espresso ink, CR 16.09:1) */
+.btn-primary {
+  padding: 4px 14px;
+  border: 5px solid transparent;
+  border-image: var(--kenney-btn-brown) 10 28 9 28 fill / 5px 14px stretch;
+  border-radius: 8px;
+  background-color: transparent;
+  color: var(--text-espresso);
+  font-weight: 800;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
+  box-shadow: none;
+  filter: drop-shadow(0 3px 0 rgba(20, 9, 5, 0.55)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
+}
+.btn-primary:enabled:active {
+  background-color: transparent;
+  filter: brightness(0.96) drop-shadow(0 1px 0 rgba(20, 9, 5, 0.55));
+}
+
+/* Secondary button: Kenney dark wood rim over deep timber (#3d231b + #fff3d6 cream, CR 13.09:1) */
+.btn-secondary {
+  padding: 4px 12px;
+  border: 4px solid transparent;
+  border-image: var(--kenney-panel-wood) 12 / 5px stretch;
+  border-radius: 7px;
+  background-color: var(--surface-wood-btn);
+  background-clip: padding-box;
+  color: var(--text-cream);
+  box-shadow: 0 2px 0 rgba(16, 7, 4, 0.5);
+}
+
+/* Danger / confirm button: Kenney red rim over deep crimson (#7a231e + #fff3d6 cream, CR 9.13:1) */
+.btn-danger {
+  padding: 4px 12px;
+  border: 4px solid transparent;
+  border-image: var(--kenney-btn-red) 10 10 9 10 / 5px stretch;
+  border-radius: 7px;
+  background-color: var(--surface-red-btn);
+  background-clip: padding-box;
+  color: var(--text-cream);
+  font-weight: 700;
+  box-shadow: 0 2px 0 rgba(28, 7, 5, 0.55);
+}
+
+.btn-ghost {
+  background: rgba(55, 33, 36, 0.5);
+  border: 1px solid rgba(180, 123, 65, 0.32);
+  color: var(--text-cream);
+}
+
+/* Circular wooden medallion icon buttons (44x44 tap target, crisp 38px round_brown_dark sprite) */
+.icon-btn, .dialog-close {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--text-cream);
+  background:
+    radial-gradient(circle, rgba(34, 16, 12, 0.56) 0 56%, rgba(34, 16, 12, 0) 72%),
+    var(--kenney-round-wood) center / 38px 38px no-repeat;
+}
+
 @media (hover: hover) {
   button:enabled:hover { background-color: var(--wash-hover); }
-  .btn-primary:enabled:hover { background-color: var(--amber-12); }
-  .btn-danger:enabled:hover { background-color: var(--red-12); }
+  .btn-primary:enabled:hover {
+    background-color: transparent;
+    filter: brightness(1.06) drop-shadow(0 3px 0 rgba(20, 9, 5, 0.55)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.35));
+  }
+  .btn-secondary:enabled:hover { background-color: var(--surface-wood-btn-hover); }
+  .btn-danger:enabled:hover { background-color: var(--surface-red-btn-hover); }
+  .btn-ghost:enabled:hover {
+    background-color: rgba(78, 46, 36, 0.72);
+    border-color: rgba(255, 202, 75, 0.45);
+  }
+  :is(.icon-btn, .dialog-close):enabled:hover {
+    background-color: transparent;
+    filter: brightness(1.14);
+  }
 }
 
 @keyframes toast-in { from { opacity: 0; translate: 0 6px; } }
 @keyframes panel-in { from { opacity: 0; translate: 0 5px; } }
-@keyframes jammer-pulse { 50% { opacity: .78; } }
+@keyframes jammer-pulse { 50% { opacity: .82; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: .01ms !important;

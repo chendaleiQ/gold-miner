@@ -1,19 +1,19 @@
 #cover {
-  --cover-shade: color-mix(in srgb, var(--bg-void) 93%, transparent);
-  --cover-clear: color-mix(in srgb, var(--bg-void) 9%, transparent);
+  --cover-shade: color-mix(in srgb, var(--bg-void) 92%, transparent);
+  --cover-clear: color-mix(in srgb, var(--bg-void) 8%, transparent);
   position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: clamp(8px, 4dvh, 48px);
-  padding: 12px clamp(14px, 5vw, 32px) 3dvh;
+  gap: clamp(8px, 3.5dvh, 42px);
+  padding: 10px clamp(14px, 5vw, 32px) 3dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
   text-align: center;
   background: linear-gradient(
-    var(--scrim), color-mix(in srgb, var(--bg-void) 44%, transparent) 26%,
-    var(--cover-clear) 47%, var(--cover-shade) 76%
+    var(--scrim), color-mix(in srgb, var(--bg-void) 42%, transparent) 24%,
+    var(--cover-clear) 46%, var(--cover-shade) 76%
   );
 }
 .title-tools, .miner-bar, .daily-card, .daily-actions, .record {
@@ -21,14 +21,20 @@
   align-items: center;
   gap: 8px;
 }
-.title-tools { width: 100%; gap: 2px; }
+.title-tools { width: 100%; gap: 4px; }
 .title-tools .account-pill {
   margin-right: auto;
   max-width: 60%;
-  padding-inline: 4px;
+  padding: 4px 12px;
+  border: 4px solid transparent;
+  border-image: var(--kenney-panel-wood) 12 / 5px stretch;
+  border-radius: 8px;
+  background-color: rgba(42, 25, 30, 0.9);
+  background-clip: padding-box;
   font-size: 14px;
   white-space: nowrap;
 }
+.title-tools .icon-btn .ui-icon { color: var(--gold); }
 .account-pill > span { overflow: hidden; text-overflow: ellipsis; }
 .hero {
   display: flex;
@@ -38,18 +44,55 @@
   width: 100%;
   flex: 1 0 auto;
 }
+
+/* Iconic crimson-and-cream hanging curtain banner (Kenney banner_classic_curtain.png) */
 .hero h1 {
-  font-size: clamp(40px, 14vw, 76px);
-  line-height: 1.45;
-  letter-spacing: .04em;
+  position: relative;
+  z-index: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: min(100%, 352px);
+  min-height: clamp(68px, 12dvh, 92px);
+  padding: 6px 28px 18px;
+  font-size: clamp(30px, 9.6vw, 48px);
+  font-weight: 900;
+  line-height: 1.15;
+  letter-spacing: .08em;
+  color: var(--gold-soft);
+  text-shadow: 0 2px 0 #4d1712, 0 4px 10px rgba(20, 7, 5, 0.55);
+}
+.hero h1::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url('../assets/kenney/banner_classic_curtain.png') center / 100% 100% no-repeat;
+  filter: brightness(0.72) saturate(1.12) drop-shadow(0 5px 12px rgba(14, 5, 8, 0.6));
+  pointer-events: none;
+}
+
+.record {
+  padding: 4px 14px;
+  border: 1px solid rgba(180, 123, 65, 0.55);
+  border-radius: var(--radius-pill);
+  background: rgba(34, 19, 24, 0.86);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.record .ui-icon { width: 16px; height: 16px; color: var(--gold); }
+#record {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 17px;
+  letter-spacing: .02em;
   color: var(--gold);
 }
-.record { font-size: 14px; font-variant-numeric: tabular-nums; }
-.record .ui-icon { width: 16px; height: 16px; }
+
 .play-options {
   display: grid;
   width: min(100%, 372px);
-  gap: 12px;
+  gap: 10px;
   margin-top: auto;
 }
 .title-actions {
@@ -65,22 +108,37 @@
   letter-spacing: .04em;
 }
 #title-actions .btn-secondary { font-size: 14px; }
-.daily-card, .miner-bar { text-align: left; padding: 4px 2px; }
+
+/* Dark wood plaques for daily challenge card and single-row miner selector bar */
+.daily-card, .miner-bar {
+  text-align: left;
+  padding: 6px 10px;
+  border: 4px solid transparent;
+  border-image: var(--kenney-panel-wood) 12 / 5px stretch;
+  border-radius: 8px;
+  background-color: rgba(42, 25, 30, 0.92);
+  background-clip: padding-box;
+}
 .daily-info { flex: 1; font-size: 15px; }
 .daily-info :is(time, span), .miner-tag { color: var(--text-muted); font-size: 12px; }
 #daily-miner { display: inline-block; white-space: nowrap; }
-#daily-miner .ui-icon { width: 14px; height: 14px; }
+#daily-miner .ui-icon { width: 14px; height: 14px; color: var(--gold); }
 .daily-actions { gap: 4px; font-size: 14px; }
 .daily-start { padding-inline: 12px; }
 .daily-card .confirm { color: var(--danger); }
+
 .miner-bar {
-  padding-top: 8px;
-  border-top: var(--border-size-1) solid var(--border-subtle);
   white-space: nowrap;
   font-size: 14px;
 }
+.miner-bar > .ui-icon { color: var(--gold); }
 .miner-tag { overflow: hidden; text-overflow: ellipsis; }
-.miner-bar button { margin-left: auto; color: var(--accent); min-width: 44px; }
+.miner-bar button {
+  margin-left: auto;
+  color: var(--accent);
+  min-width: 44px;
+  padding-inline: 10px;
+}
 
 [data-world="portrait"].is-title canvas {
   mask-image: linear-gradient(transparent, currentColor 10%, currentColor 80%, transparent);
@@ -96,24 +154,39 @@
   align-self: flex-start;
   flex: none;
 }
-[data-world="landscape"] .hero h1 { font-size: clamp(28px, min(7vw, 11dvh), 76px); }
-[data-world="landscape"] .play-options { margin-top: 24px; }
+[data-world="landscape"] .hero h1 {
+  width: min(100%, 360px);
+  font-size: clamp(26px, min(5.4vw, 8.8dvh), 46px);
+}
+[data-world="landscape"] .play-options { margin-top: 18px; }
 
 @media (max-height: 519px) {
   [data-world="landscape"] #cover { padding: 4px 12px; gap: 4px; }
   [data-world="landscape"] .hero {
-    width: min(56%, 340px);
+    width: min(58%, 350px);
     display: grid;
     grid-template-columns: 1fr auto;
-    gap: 4px;
+    align-items: center;
+    gap: 4px 8px;
     text-align: left;
   }
-  [data-world="landscape"] .hero h1 { font-size: 28px; }
-  .record { font-size: 12px; gap: 4px; }
+  [data-world="landscape"] .hero h1 {
+    width: 100%;
+    min-height: 50px;
+    padding: 3px 16px 11px;
+    font-size: 22px;
+    letter-spacing: .06em;
+  }
+  .record { font-size: 12px; gap: 4px; padding: 3px 10px; }
+  #record { font-size: 14px; }
   [data-world="landscape"] .play-options { grid-column: 1 / -1; gap: 4px; margin: 0; }
   .title-actions { gap: 4px; }
-  .miner-bar, .daily-card { padding-block: 0; }
-  #title-actions .btn-primary { min-height: 44px; font-size: 18px; }
+  .miner-bar, .daily-card {
+    padding: 2px 8px;
+    border-width: 3px;
+    border-image-width: 4px;
+  }
+  #title-actions .btn-primary { min-height: 44px; font-size: 17px; }
   .daily-info { display: grid; grid-template-columns: auto 1fr; gap: 0 6px; align-items: center; }
   .daily-info br { display: none; }
   #today { grid-area: 2 / 1 / 3 / -1; }

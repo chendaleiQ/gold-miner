@@ -224,14 +224,14 @@ npm run deploy -- rollback
 
 ## 实现与目录
 
-Vite 和 TypeScript 负责构建，Canvas 2D 竖屏使用 540 × 820 逻辑坐标，横屏使用 960 × 640，按设备像素比绘制。地址栏伸缩只调整显示尺寸。Web Audio API 在用户首次操作后合成音效。所有角色、地形、矿物和音效都在本地生成，无外部图片、字体或音频请求。
+Vite 和 TypeScript 负责构建，Canvas 2D 竖屏使用 540 × 820 逻辑坐标，横屏使用 960 × 640，按设备像素比绘制。地址栏伸缩只调整显示尺寸。Web Audio API 在用户首次操作后合成音效。所有美术素材、图标、字体与音效均随产物本地打包，无外部图片、字体或音频请求。
 
 ```text
 index.html                 页面入口
 src/
   main.ts                  主循环、界面与输入
   styles/main.css          引入主题、布局、首页、仪表栏、关卡面板和弹窗样式
-  ui/icons.ts              双拼色 SVG 图标与游戏配置映射
+  ui/icons.ts              Game-icons.net 填色 SVG 图标与游戏配置映射
   types/game.ts            游戏状态与类型定义
   metaMenu.ts              矿工选择、成就弹窗、解锁提示和复制反馈
   config/miners.ts         矿工和主动大招
@@ -263,3 +263,9 @@ server/                    登录、三槽存档、排行榜和静态文件服�
 ```
 
 测试覆盖抓钩周期、碰撞、增益、商店、爆炸、计时、存档和关卡价值。总价值测试不计福袋、增益和勘探奖。第 1 至 15 关另有横竖屏模拟出钩测试，使用实际碰撞和倒计时验证可通关。
+
+## 美术与资源致谢
+
+- **Game-icons.net**：游戏图标取自 `@iconify-json/game-icons`（CC-BY 3.0，[https://game-icons.net/](https://game-icons.net/)）。
+- **Kenney.nl — UI Pack - Adventure**：9-slice 面板、按钮与横幅素材采用 CC0 1.0 Universal 协议（[https://kenney.nl/assets/ui-pack-adventure](https://kenney.nl/assets/ui-pack-adventure)），授权文件位于 `src/assets/kenney/LICENSE.txt`。
+- **Lilita One**：数值与徽章展示字体取自 `@fontsource/lilita-one`（SIL Open Font License 1.1）。

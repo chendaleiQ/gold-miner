@@ -1,0 +1,22 @@
+Kenney.nl — UI Pack - Adventure (Retina 2x / Double PNG sprites)
+
+Author: Kenney (https://kenney.nl)
+Asset Pack: UI Pack - Adventure
+Source Page: https://kenney.nl/assets/ui-pack-adventure
+Mirror Used: https://github.com/shorepine/kenney (ui/UI Pack - Adventure/Double)
+
+License: Creative Commons Zero (CC0 1.0 Universal) — Public Domain Dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+
+You may copy, modify, distribute and perform the work, even for commercial
+purposes, all without asking permission. Attribution is not required by the
+license, but credit to Kenney.nl is gratefully included here.
+
+Included files:
+- banner_classic_curtain.png
+- button_brown.png
+- button_red.png
+- panel_brown_dark.png
+- panel_brown_dark_corners_a.png
+- panel_grey_bolts_dark.png
+- round_brown_dark.png

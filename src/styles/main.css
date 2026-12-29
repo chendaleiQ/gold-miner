@@ -1,13 +1,5 @@
-@import '@radix-ui/colors/plum-dark.css';
-@import '@radix-ui/colors/mauve-dark.css';
-@import '@radix-ui/colors/amber-dark.css';
-@import '@radix-ui/colors/violet-dark.css';
-@import '@radix-ui/colors/cyan-dark.css';
-@import '@radix-ui/colors/orange-dark.css';
-@import '@radix-ui/colors/mint-dark.css';
-@import '@radix-ui/colors/red-dark.css';
+@import '@fontsource/lilita-one/latin-400.css';
 @import 'open-props/borders';
-@import 'open-props/shadows';
 @import 'open-props/easings';
 
 @import './tokens.css';

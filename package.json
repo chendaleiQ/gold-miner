@@ -13,10 +13,10 @@
     "deploy": "bash deploy/remote-deploy.sh"
   },
   "devDependencies": {
-    "@radix-ui/colors": "^3.0.0",
+    "@fontsource/lilita-one": "^6.0.0",
+    "@iconify-json/game-icons": "^1.2.4",
     "@types/node": "^24.19.5",
     "happy-dom": "^21.0.4",
-    "lucide": "^1.96.0",
     "open-props": "^1.7.23",
     "typescript": "^5.9.3",
     "vite": "^7.2.2",

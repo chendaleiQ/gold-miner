@@ -12,15 +12,17 @@
 .panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  width: min(calc(100% - 24px), 500px);
+  gap: 12px;
+  width: min(calc(100% - 20px), 510px);
   max-height: min(88%, 680px);
-  padding: 18px 16px 20px;
+  padding: 14px 14px 16px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: var(--border-size-1) solid var(--border-subtle);
-  border-radius: var(--radius-panel);
-  background: var(--surface-card);
+  border: 12px solid transparent;
+  border-image: var(--kenney-panel-corners) 32 / 14px stretch;
+  border-radius: 10px;
+  background-color: var(--surface-card);
+  background-clip: padding-box;
   box-shadow: var(--shadow);
   text-align: center;
   font-size: 14px;
@@ -36,39 +38,52 @@
   scrollbar-color: var(--border-subtle) transparent;
   scroll-padding-block: 6px;
 }
-.panel h2 { font-size: 24px; line-height: 1.4; font-weight: 700; text-wrap: balance; }
+.panel h2 {
+  font-size: 23px;
+  line-height: 1.35;
+  font-weight: 800;
+  color: var(--text-cream);
+  text-wrap: balance;
+}
 .panel :is(p, small) { color: var(--text-muted); }
 .panel small { font-size: 13px; }
 .panel :is(p b, header small, .sale) { color: var(--gold); }
 .panel button { min-width: 44px; min-height: 44px; }
-.panel .btn-primary { min-height: 50px; font-size: 17px; font-weight: 700; }
+.panel .btn-primary { min-height: 50px; font-size: 17px; font-weight: 800; }
 
 /* Arrival and clear */
-.is-intro #overlay { background: color-mix(in srgb, var(--bg-void) 35%, transparent); }
-:is(.is-intro, .is-clear) .panel { width: min(92%, 410px); align-items: center; padding-block: 24px; }
+.is-intro #overlay { background: color-mix(in srgb, var(--bg-void) 38%, transparent); }
+:is(.is-intro, .is-clear) .panel { width: min(92%, 416px); align-items: center; padding-block: 20px; }
 .intro-crest { color: var(--gold); }
-.intro-crest .ui-icon { width: 36px; height: 36px; }
+.intro-crest .ui-icon {
+  width: 36px;
+  height: 36px;
+  filter: drop-shadow(0 2px 3px rgba(16, 6, 4, 0.7));
+}
 .intro-mine { font-size: 14px; color: var(--text-muted); }
-.is-intro h2 { font-size: 26px; }
-.intro-boss { color: var(--danger); }
+.is-intro h2 { font-size: 25px; }
+.intro-boss { color: var(--danger); font-weight: 700; }
 .intro-target { font-variant-numeric: tabular-nums; }
 .is-clear .btn-primary { width: 100%; }
 
-/* Pick a reward */
+/* Pick a reward & dark wood shop/contract cards */
 .perk-list, .relic-grid {
   display: grid;
   grid-auto-rows: max-content;
   gap: 10px;
-  padding: 5px;
+  padding: 4px;
 }
 .perk-card, .relic-card, .shop-perk-card, .contract-card, .offers > button {
   display: grid;
   align-content: start;
   gap: 5px 10px;
-  padding: 12px;
+  padding: 10px 12px;
   text-align: left;
-  border-radius: var(--radius-control);
-  background: var(--surface-2);
+  border: 4px solid transparent;
+  border-image: var(--kenney-panel-wood) 12 / 5px stretch;
+  border-radius: 7px;
+  background-color: var(--surface-2);
+  background-clip: padding-box;
 }
 .perk-card, .relic-card { grid-template-columns: auto 1fr auto; align-items: center; }
 :is(.perk-card, .relic-card) > .ui-icon:first-child {
@@ -76,14 +91,26 @@
   width: 28px;
   height: 28px;
   align-self: start;
+  color: var(--gold);
+  filter: drop-shadow(0 1px 1px rgba(18, 8, 5, 0.65));
 }
-:is(.perk-card, .relic-card) strong { font-size: 16px; }
-:is(.perk-card, .relic-card) :is(b, .level-delta) { font-size: 12px; color: var(--mint); }
+:is(.perk-card, .relic-card) strong { font-size: 16px; color: var(--text-cream); }
+:is(.perk-card, .relic-card) :is(b, .level-delta) {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--mint);
+}
 :is(.perk-card, .relic-card) small { grid-column: 2 / -1; line-height: 1.4; }
+.will-awaken {
+  background-color: color-mix(in srgb, var(--gold) 14%, var(--surface-2));
+  box-shadow: 0 0 12px rgba(255, 202, 75, 0.24), inset 0 0 0 1px rgba(255, 202, 75, 0.55);
+}
 .awaken-tag {
   grid-column: 1 / -1;
   color: var(--mint);
   font-size: 12px;
+  font-weight: 700;
 }
 .perk-reroll-btn { width: 100%; }
 .perk-reroll-btn, .shop-reroll-btn, .build-drawer-toggle {
@@ -94,6 +121,8 @@
   padding-inline: 8px;
   font-size: 14px;
 }
+.build-drawer-toggle .ui-icon { transition: transform .15s var(--ease-enter); }
+.build-drawer-toggle[aria-expanded="true"] .ui-icon { transform: rotate(90deg); }
 
 /* Shop rails and the shared run inventory */
 .is-shop .panel { height: min(88%, 610px); animation: none; }
@@ -105,24 +134,39 @@
   justify-content: space-between;
 }
 .shop-header h2 { font-size: 22px; }
-.shop-header :is(b, .wallet) { color: var(--gold); font-size: 17px; font-variant-numeric: tabular-nums; }
+.shop-header :is(b, .wallet) {
+  font-family: var(--font-display);
+  font-weight: 400;
+  color: var(--gold);
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
 .shop-header :is(p, .shop-tools) { width: 100%; font-size: 12px; }
 .shop-tools, .shop-footer { display: flex; gap: 8px; }
 .shop-header button, .shop-footer button { flex: 1 0 auto; }
 .shop-tools .shop-reroll-btn { flex-shrink: 1; flex-wrap: wrap; padding-block: 4px; row-gap: 0; }
 .shop-footer .btn-primary { flex-grow: 3; }
 .shop-body { flex: 1 1 auto; overflow-anchor: none; }
-.shop-body, .pause-body, .result-body { display: flex; flex-direction: column; gap: 12px; padding: 4px; }
+.shop-body, .pause-body, .result-body { display: flex; flex-direction: column; gap: 10px; padding: 3px; }
 :is(.shop-body, .pause-body, .result-body) > * { flex: none; }
-.build-drawer { display: grid; text-align: left; gap: 8px; }
+.build-drawer {
+  display: grid;
+  text-align: left;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 6px;
+  background: rgba(24, 13, 18, 0.72);
+  border: 1px solid rgba(180, 123, 65, 0.35);
+}
 .build-chips, .perk-tags, .relic-tags, .synergy-tags { display: flex; gap: 5px; flex-wrap: wrap; }
 :is(.build-chips, .perk-tags, .relic-tags, .synergy-tags) > span, .build-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 7px;
+  padding: 4px 8px;
+  border: 1px solid rgba(180, 123, 65, 0.28);
   border-radius: var(--radius-chip);
-  background: var(--wash);
+  background: rgba(55, 33, 36, 0.85);
   font-size: 12px;
 }
 .synergy-tags, .contract-reward, .contract-signed, .daily-rank { color: var(--mint); }
@@ -133,15 +177,30 @@
 .shop-perk-card.bought { color: var(--text-muted); }
 .shop-perk-card small, .contract-tags { grid-column: 1; }
 .shop-perk-buy, .contract-card button { grid-area: 1 / 2 / 3; padding-inline: 10px; }
+.shop-perk-buy { font-family: var(--font-display); font-weight: 400; font-size: 15px; }
 .contract-tags { display: flex; flex-wrap: wrap; gap: 3px 8px; font-size: 12px; }
 .contract-risk { color: var(--danger); }
 .contract-signed { grid-column: 1 / -1; }
 .offers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.offers > button { padding: 10px; grid-template-rows: auto 1fr auto; }
-.offers b { grid-row: 3; color: var(--gold); }
+.offers > button { padding: 8px 10px; grid-template-rows: auto 1fr auto; }
+.offers > button strong .ui-icon { color: var(--gold); }
+.offers b {
+  grid-row: 3;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 15px;
+  color: var(--gold);
+}
 .offers span { font-size: 12px; color: var(--text-muted); }
 .panel :is([data-buy], .shop-perk-buy, .shop-reroll-btn, .perk-reroll-btn):disabled {
   opacity: .68;
+}
+
+@media (hover: hover) {
+  :is(.perk-card, .relic-card, .offers > button):enabled:hover {
+    background-color: var(--surface-2-hover);
+    box-shadow: inset 0 0 0 1px rgba(255, 202, 75, 0.35);
+  }
 }
 
 /* Pause, replay and sharing */
@@ -150,7 +209,16 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px;
 }
-.sound-settings button { display: flex; justify-content: space-between; align-items: center; }
+.sound-settings button {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 4px solid transparent;
+  border-image: var(--kenney-panel-wood) 12 / 5px stretch;
+  border-radius: 7px;
+  background-color: var(--surface-2);
+  background-clip: padding-box;
+}
 .sound-settings b { color: var(--text-muted); }
 .sound-settings [aria-pressed="true"] b { color: var(--mint); }
 .pause-actions .btn-primary, .result-actions .btn-primary,
@@ -164,21 +232,37 @@
   font-variant-numeric: tabular-nums;
 }
 .result-hero :is(.result-score, strong) {
-  font-size: clamp(30px, 9vw, 48px);
-  line-height: 1.2;
-  font-weight: 750;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(32px, 9vw, 50px);
+  line-height: 1.15;
+  letter-spacing: .02em;
   color: var(--gold);
+  text-shadow: 0 2px 0 rgba(18, 8, 5, 0.8);
   overflow-wrap: anywhere;
 }
 .result-hero b { color: var(--text-cream); }
 .daily-rank { font-weight: 800; }
 .daily-rank:empty { display: none; }
-.btn-share { color: var(--mint); }
+.btn-share {
+  border: 4px solid transparent;
+  border-image: var(--kenney-panel-wood) 12 / 5px stretch;
+  border-radius: 7px;
+  background-color: var(--surface-wood-btn);
+  background-clip: padding-box;
+  color: var(--mint);
+}
 
 @media (max-width: 380px), (max-height: 640px) {
-  .panel { padding: 12px 10px 14px; gap: 8px; width: min(calc(100% - 16px), 500px); }
+  .panel {
+    border-width: 9px;
+    border-image-width: 11px;
+    padding: 10px 8px 12px;
+    gap: 8px;
+    width: min(calc(100% - 14px), 500px);
+  }
   .panel h2 { font-size: 20px; }
-  .perk-card, .relic-card, .shop-perk-card, .contract-card { padding: 9px; gap: 4px 7px; }
+  .perk-card, .relic-card, .shop-perk-card, .contract-card { padding: 8px; gap: 4px 7px; }
   .shop-header, .shop-footer, .offers { gap: 6px; }
   .shop-header button, .sound-settings button { font-size: 13px; padding-inline: 6px; }
   .result-actions button, .pause-actions button { padding-inline: 5px; }
@@ -194,7 +278,7 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
-    padding: 16px;
+    padding: 14px;
   }
   .perk-footer { justify-content: center; }
   .perk-reroll-btn { max-width: 320px; }

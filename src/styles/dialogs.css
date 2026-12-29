@@ -1,14 +1,16 @@
 .game-dialog {
-  width: min(94vw, 460px);
-  max-width: 460px;
+  width: min(94vw, 470px);
+  max-width: 470px;
   max-height: min(86vh, 660px);
   max-height: min(86dvh, 660px);
   margin: auto;
   padding: 0;
-  border: var(--border-size-1) solid var(--border-subtle);
-  border-radius: var(--radius-panel);
+  border: 14px solid transparent;
+  border-image: var(--kenney-panel-corners) 32 / 14px stretch;
+  border-radius: 0;
   overflow: hidden;
-  background: var(--surface-card);
+  background-color: var(--surface-card);
+  background-clip: padding-box;
   color: var(--text-cream);
   box-shadow: var(--shadow);
   font-size: 14px;
@@ -19,45 +21,64 @@
 .game-dialog::backdrop { background: var(--scrim); }
 .dialog-head, .dialog-foot, #my-rank {
   flex: none;
-  padding: 12px 16px;
+  padding: 10px 14px;
 }
 .dialog-head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  border-bottom: var(--border-size-1) solid var(--border-subtle);
+  background: rgba(24, 13, 18, 0.45);
+  border-bottom: 1px solid rgba(180, 123, 65, 0.42);
 }
-.dialog-head h2 { font-size: 20px; }
+.dialog-head h2 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 20px;
+  color: var(--text-cream);
+}
+.dialog-head h2 .ui-icon { color: var(--gold); }
 .dialog-close { display: grid; place-items: center; margin-left: auto; }
 .dialog-body, .game-dialog > #ranks {
   min-height: 0;
   flex: 1 1 auto;
-  padding: 16px;
+  padding: 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scroll-behavior: smooth;
   scrollbar-width: thin;
   scrollbar-color: var(--border-subtle) transparent;
 }
-.dialog-foot, #my-rank { border-top: var(--border-size-1) solid var(--border-subtle); }
+.dialog-foot, #my-rank {
+  background: rgba(24, 13, 18, 0.45);
+  border-top: 1px solid rgba(180, 123, 65, 0.42);
+}
 .game-dialog small, #save-note, .sync-note, .privacy, #optional {
   font-size: 12px;
   color: var(--text-muted);
 }
-.slot-card, .miner-card {
-  border-radius: var(--radius-control);
-  background: var(--surface-2);
+
+/* Dark wood inner cards */
+.slot-card, .miner-card, .achievement-row {
+  border: 4px solid transparent;
+  border-image: var(--kenney-panel-wood) 12 / 5px stretch;
+  border-radius: 7px;
+  background-color: var(--surface-2);
+  background-clip: padding-box;
 }
 
 .slot-list, #slot-list, .achievements-panel, .achievements-list, .account-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 10px;
 }
-.slot-card { padding: 12px; }
+.slot-card { padding: 10px 12px; }
 .slot-card.empty { color: var(--text-muted); }
-.slot-card.current { background: var(--accent-glow); }
+.slot-card.current {
+  background-color: var(--accent-glow);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
 .slot-heading, .slot-actions, .slot-stats, .slot-confirm, .miner-chips {
   display: flex;
   align-items: center;
@@ -71,14 +92,23 @@
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
+  border: 1px solid rgba(180, 123, 65, 0.3);
   border-radius: var(--radius-pill);
   background: var(--surface-1);
   font-size: 12px;
   color: var(--text-muted);
 }
-.slot-heading > span, .slot-badge { color: var(--accent); background: transparent; }
-.slot-score { margin: 7px 0; color: var(--gold); font-variant-numeric: tabular-nums; }
-.slot-actions, .slot-confirm { margin-top: 10px; gap: 8px; }
+.slot-heading > span, .slot-badge {
+  color: var(--accent);
+  background: transparent;
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.slot-score {
+  margin: 6px 0;
+  color: var(--gold);
+  font-variant-numeric: tabular-nums;
+}
+.slot-actions, .slot-confirm { margin-top: 8px; gap: 8px; }
 .slot-actions button, .slot-confirm button { flex: 1 1 auto; padding-inline: 8px; }
 .slot-confirm, .slot-actions:has(.confirm) {
   padding: 8px;
@@ -86,46 +116,86 @@
   background: var(--danger-wash);
   color: var(--danger);
 }
-.slot-actions .confirm { color: var(--bg-void); background: var(--danger); }
+.slot-actions .confirm {
+  color: var(--text-cream);
+  background-color: var(--surface-red-btn);
+}
 
-.miner-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.miner-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .miner-card {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
   gap: 8px;
-  min-height: 116px;
-  padding: 12px;
+  min-height: 114px;
+  padding: 10px 12px;
   text-align: left;
 }
 .miner-card small { text-wrap: balance; }
-.miner-card .lock-badge { padding: 2px; }
-.miner-card strong { font-size: 16px; }
+.miner-card .lock-badge { padding: 2px; border: 0; background: transparent; }
+.miner-card strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--text-cream);
+}
+.miner-card strong .ui-icon { color: var(--gold); }
 .miner-card.selected {
   color: var(--accent);
-  background: var(--accent-glow);
+  background-color: var(--accent-glow);
+  box-shadow: 0 0 12px rgba(255, 202, 75, 0.22), inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent);
 }
-.miner-card.locked { color: var(--text-muted); opacity: .85; }
-.miner-card.locked small, .unlock-hint { font-size: 12px; line-height: 1.6; }
+.miner-card.selected strong { color: var(--accent); }
+.miner-card.locked { color: var(--text-muted); opacity: .82; }
+.miner-card.locked strong .ui-icon { color: var(--text-muted); }
+.miner-card.locked small, .unlock-hint { font-size: 12px; line-height: 1.55; }
+
+@media (hover: hover) {
+  .miner-card:enabled:hover {
+    background-color: var(--surface-2-hover);
+    box-shadow: inset 0 0 0 1px rgba(255, 202, 75, 0.35);
+  }
+}
 
 .achievements-stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
-.achievements-stats > * { padding: 8px 2px; text-align: center; font-size: 12px; color: var(--text-muted); }
-.achievements-stats b { display: block; color: var(--gold); font: 700 17px/1.5 var(--font-num); }
-.miner-chip.unlocked { background: var(--mint-wash); color: var(--mint); }
+.achievements-stats > * {
+  padding: 6px 2px;
+  border-radius: 6px;
+  background: rgba(24, 13, 18, 0.6);
+  border: 1px solid rgba(180, 123, 65, 0.28);
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.achievements-stats b {
+  display: block;
+  color: var(--gold);
+  font: 400 18px/1.4 var(--font-display);
+}
+.miner-chip.unlocked {
+  background: var(--mint-wash);
+  border-color: rgba(94, 224, 168, 0.45);
+  color: var(--mint);
+}
 .achievements-list { list-style: none; padding: 0; margin: 0; gap: 8px; }
 .achievement-row {
   display: grid;
   align-items: center;
   grid-template-columns: auto minmax(0, 1fr) auto;
   gap: 10px;
-  padding: 10px;
+  padding: 8px 10px;
   color: var(--text-muted);
 }
 .achievement-row small { display: block; margin-top: 2px; }
 .achievement-row strong { font-size: 12px; }
-.achievement-row + .achievement-row { border-top: var(--border-size-1) solid var(--border-subtle); }
-.achievement-row.unlocked { color: var(--text-cream); }
+.achievement-row.unlocked {
+  color: var(--text-cream);
+  background-color: color-mix(in srgb, var(--mint) 11%, var(--surface-2));
+  box-shadow: inset 0 0 0 1px rgba(94, 224, 168, 0.35);
+}
+.achievement-row.unlocked > span .ui-icon { color: var(--gold); }
 .achievement-row.unlocked strong { color: var(--mint); }
 
 .account-form input {
@@ -134,56 +204,82 @@
   min-height: 46px;
   margin-top: 6px;
   padding: 8px 12px;
-  border: var(--border-size-1) solid var(--border-subtle);
+  border: 1.5px solid var(--border-subtle);
   border-radius: var(--radius-control);
   background: var(--bg-void);
+  color: var(--text-cream);
   font-size: 16px;
 }
 .account-form input::placeholder { color: var(--text-muted); }
 .account-form input:focus { border-color: var(--accent); }
-.phone-badge, #phone-info { justify-self: start; background: var(--surface-card); color: var(--mint); }
+.phone-badge, #phone-info {
+  justify-self: start;
+  background: var(--surface-2);
+  color: var(--mint);
+}
 .sync-note, .privacy { line-height: 1.7; }
 #account-error, .account-form [data-action="logout"]:not(.btn-danger) { color: var(--danger); }
 #account-error:empty, #phone-info:empty, #save-note:empty { display: none; }
 
 .lb-tabs {
   display: flex;
-  gap: 4px;
+  gap: 6px;
   flex-basis: 100%;
 }
 .lb-tabs button {
   flex: 1;
   padding: 6px;
-  background: transparent;
+  background: rgba(55, 33, 36, 0.55);
+  border: 1px solid rgba(180, 123, 65, 0.3);
   color: var(--text-muted);
 }
 .lb-tabs :is(.active, [aria-selected="true"], [aria-pressed="true"]) {
   color: var(--accent);
   background: var(--accent-glow);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 .ranks, #ranks, #my-rank { min-width: 0; font-variant-numeric: tabular-nums; }
 :is(.ranks, #ranks) .rank {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr) minmax(0, 25%) minmax(0, 32%);
+  grid-template-columns: 34px minmax(0, 1fr) minmax(0, 25%) minmax(0, 32%);
   align-items: center;
   gap: 5px;
-  padding: 9px 4px;
+  padding: 9px 6px;
   min-height: 48px;
-  border-bottom: var(--border-size-1) solid var(--border-subtle);
+  border-bottom: 1px solid rgba(180, 123, 65, 0.25);
   font-size: 13px;
 }
-.rank > :first-child { text-align: center; font-weight: 800; color: var(--medal, var(--text-muted)); }
+.rank > :first-child {
+  text-align: center;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 15px;
+  color: var(--medal, var(--text-muted));
+}
 .rank:nth-child(1) { --medal: var(--gold); }
 .rank:nth-child(2) { --medal: var(--silver); }
 .rank:nth-child(3) { --medal: var(--bronze); }
 .rank > :nth-child(2) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .rank > :nth-child(3) { color: var(--text-muted); text-align: right; font-size: 12px; }
-.rank > :last-child { text-align: right; color: var(--gold); font-weight: 750; }
-.rank.mine { background: var(--mint-wash); }
+.rank > :last-child {
+  text-align: right;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 15px;
+  color: var(--gold);
+}
+.rank.mine {
+  background: var(--mint-wash);
+  border-radius: 6px;
+}
 .rank strong { margin-right: 4px; color: var(--mint); }
 #my-rank { text-align: center; font-weight: 700; color: var(--accent); }
-@media (max-width: 400px) {
-  .dialog-body, .game-dialog > #ranks { padding: 12px; }
-  .miner-card { padding: 10px; }
+@media (max-width: 400px), (max-height: 520px) {
+  .game-dialog {
+    border-width: 9px;
+    border-image-width: 11px;
+  }
+  .dialog-body, .game-dialog > #ranks { padding: 10px; }
+  .miner-card { padding: 9px; min-height: 96px; }
   .achievements-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }

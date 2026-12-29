@@ -5,6 +5,158 @@ import { tip } from '../engine/physics'
 import { beam, cart, drawBoss, drawItem, miner, oval, path, rect, star, type Ctx } from './art'
 
 const dark = '#382131'
+
+export const SHAFT_TIMBER_PALETTES = {
+  gold_valley: {
+    base: '#4b2220',
+    face: '#642d25',
+    grain: '#3a1719',
+    highlight: '#8c4832',
+    iron: '#3b2b34',
+    bolt: '#a68b7c',
+  },
+  crystal_cavern: {
+    base: '#2c2447',
+    face: '#3e3361',
+    grain: '#1e1834',
+    highlight: '#65548f',
+    iron: '#2a2b44',
+    bolt: '#9f93c7',
+  },
+  frost_tomb: {
+    base: '#243b52',
+    face: '#33546e',
+    grain: '#192b3d',
+    highlight: '#7cb8d4',
+    iron: '#2a3a4a',
+    bolt: '#b9e8f7',
+  },
+  lava_core: {
+    base: '#2d1419',
+    face: '#451d20',
+    grain: '#1c0b0e',
+    highlight: '#7a3126',
+    iron: '#2b1e24',
+    bolt: '#c47852',
+  },
+} as const satisfies Record<
+  BiomeId,
+  {
+    base: string
+    face: string
+    grain: string
+    highlight: string
+    iron: string
+    bolt: string
+  }
+>
+
+function drawShaftTimber(c: Ctx, width: number, height: number, floor: number, biome: BiomeId) {
+  const pal = SHAFT_TIMBER_PALETTES[biome]
+  const postW = 12
+  const beamY = floor + 4
+  const beamH = 9
+  const shaftTop = beamY + beamH
+  const shaftH = Math.max(0, height - beamY)
+  const gusset = 22
+
+  c.save()
+  // Soft inner shadow cast by the timber frame onto the earth walls
+  c.fillStyle = '#14091433'
+  c.fillRect(postW, shaftTop, 3, Math.max(0, height - shaftTop))
+  c.fillRect(width - postW - 3, shaftTop, 3, Math.max(0, height - shaftTop))
+  c.fillRect(postW, shaftTop, Math.max(0, width - postW * 2), 3)
+
+  // Left & right vertical mine-shaft timber support posts
+  for (const side of [0, 1] as const) {
+    const x = side === 0 ? 0 : width - postW
+    const innerEdge = side === 0 ? postW - 2 : x
+    c.fillStyle = pal.base
+    c.fillRect(x, beamY, postW, shaftH)
+    c.fillStyle = pal.face
+    c.fillRect(side === 0 ? x + 3 : x + 2, beamY, postW - 5, shaftH)
+    c.fillStyle = pal.highlight
+    c.fillRect(innerEdge, shaftTop, 1.5, Math.max(0, height - shaftTop))
+    // Subtle deterministic wood grain striations
+    c.fillStyle = pal.grain
+    c.fillRect(x + 4, shaftTop, 1, Math.max(0, height - shaftTop))
+    c.fillRect(x + 8, shaftTop + 18, 1, Math.max(0, height - shaftTop - 18))
+    // Iron strap bands and nails along each vertical post
+    for (let y = shaftTop + 56; y < height - 24; y += 116) {
+      c.fillStyle = pal.iron
+      c.fillRect(x, y, postW, 7)
+      oval(c, x + 3.5, y + 3.5, 1.1, 1.1, pal.bolt)
+      oval(c, x + postW - 3.5, y + 3.5, 1.1, 1.1, pal.bolt)
+    }
+  }
+
+  // Thin horizontal timber support crossbeam directly underneath the surface floor line
+  c.fillStyle = pal.base
+  c.fillRect(0, beamY, width, beamH)
+  c.fillStyle = pal.face
+  c.fillRect(0, beamY + 1.5, width, beamH - 3.5)
+  c.fillStyle = pal.highlight
+  c.fillRect(0, beamY + 1, width, 1.2)
+  c.fillStyle = pal.grain
+  c.fillRect(postW, beamY + 4.5, Math.max(0, width - postW * 2), 1)
+  c.fillRect(postW, beamY + 7.5, Math.max(0, width - postW * 2), 1.5)
+
+  // Deterministic iron bracket straps along the horizontal crossbeam
+  for (let x = 96; x < width - 72; x += 140) {
+    c.fillStyle = pal.iron
+    c.fillRect(x, beamY, 6, beamH)
+    oval(c, x + 3, beamY + 2.5, 1, 1, pal.bolt)
+    oval(c, x + 3, beamY + beamH - 2.5, 1, 1, pal.bolt)
+  }
+
+  // Compact corner gusset braces tucked at the top-left and top-right underground junctions
+  path(
+    c,
+    [
+      postW,
+      shaftTop,
+      postW + gusset,
+      shaftTop,
+      postW + gusset - 6,
+      shaftTop + 6,
+      postW + 6,
+      shaftTop + gusset - 6,
+      postW,
+      shaftTop + gusset,
+    ],
+    pal.face,
+    pal.base,
+    1.8,
+  )
+  path(
+    c,
+    [
+      width - postW,
+      shaftTop,
+      width - postW - gusset,
+      shaftTop,
+      width - postW - gusset + 6,
+      shaftTop + 6,
+      width - postW - 6,
+      shaftTop + gusset - 6,
+      width - postW,
+      shaftTop + gusset,
+    ],
+    pal.face,
+    pal.base,
+    1.8,
+  )
+
+  // Corner iron joinery plates at post-beam intersections
+  for (const x of [0, width - postW]) {
+    c.fillStyle = pal.iron
+    c.fillRect(x, beamY, postW, beamH)
+    oval(c, x + 3.5, beamY + beamH / 2, 1.2, 1.2, pal.bolt)
+    oval(c, x + postW - 3.5, beamY + beamH / 2, 1.2, 1.2, pal.bolt)
+  }
+  c.restore()
+}
+
 function landscape(c: Ctx, title: boolean, world: WorldProfile, biome: BiomeId) {
   const { width, height, surface } = world
   const portrait = world.orientation === 'portrait'
@@ -181,6 +333,7 @@ function landscape(c: Ctx, title: boolean, world: WorldProfile, biome: BiomeId) 
     )
   }
   rect(c, 0, floor - 3, width, 7, 0, palette.accent)
+  if (!title) drawShaftTimber(c, width, height, floor, biome)
   for (let x = 9; x < width; x += 28 + rand() * 34) {
     const h = 20 + rand() * 38
     if (biome === 'crystal_cavern') {
