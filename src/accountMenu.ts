@@ -148,6 +148,7 @@ export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
   }
 
   async function showBoard(daily = false, day?: string): Promise<void> {
+    const changed = !board.open || dailyBoard !== daily
     if (daily || !board.open) boardDay = day
     dailyBoard = daily
     byId('board-title').innerHTML = !daily ? '排行榜'
@@ -168,8 +169,8 @@ export function accountMenu(cloud: CloudSync, onLogin?: () => void) {
     footer.innerHTML = token ? '正在查询我的排名…' : guest
     if (!board.open) {
       showDialog(board, day ? document.querySelector('#overlay [data-action="daily-result"]') : document.activeElement)
-      track('leaderboard_open')
     }
+    if (changed) track(daily ? 'daily_leaderboard_open' : 'leaderboard_open')
     ranks.scrollTop = 0
     try {
       if (!daily) await cloud.flush()

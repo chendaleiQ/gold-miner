@@ -265,7 +265,7 @@ function afterLogin() {
   if (isDailyResult()) void postResult(true)
   else if (state.phase === 'gameOver') void loadClassicRank()
 }
-let cloud = new GameCloud(state, cloudChanged)
+let cloud = new GameCloud(state, cloudChanged, resetAttempt)
 // Construct on the title screen because CloudSync validates classic slot ownership on creation.
 let dailySession: GameCloud | null = null
 let accounts = accountMenu(cloud, afterLogin)
@@ -286,7 +286,7 @@ function renderMinerBar() {
 
 function renderCover(date: string) {
   const store = loadSaveStore()
-  if (cloud.auth) dailySession ??= new GameCloud(state, cloudChanged)
+  if (cloud.auth) dailySession ??= new GameCloud(state, cloudChanged, resetAttempt)
   else dailySession = null
   state.activeSlotId = store.activeSlotId
   meta = loadMeta()
@@ -411,6 +411,9 @@ function syncProgress() {
     runBlasts: s.runBlasts,
   })
   meta = update.meta
+  // Bound analytics work even if a save contains an abnormal counter jump.
+  for (let i = 0; i < Math.min(bossesDefeated, 4); i++) track('boss_defeat')
+  for (let i = 0; i < Math.min(contractsCleared, 4); i++) track('contract_clear')
   markRunCounters()
   // The toast helper replaces its previous message, so queue simultaneous unlocks.
   const idle = !notices.length
@@ -486,12 +489,21 @@ async function postResult(openBoard: boolean) {
   try {
     const reply = await submitDailyScore({ day, score, level, maxCombo }, token)
     if (cloud.auth?.token !== token || result !== attempt) return
-    track('daily_submit')
-    if (!final || !isDailyResult()) return
-    if (reply.day !== day || state.dailyDay !== day || day !== getBeijingDayString()) {
+    if (reply.ok !== true) throw new Error('提交失败')
+    const validDay = reply.day === day && state.dailyDay === day && day === getBeijingDayString()
+    const validRank = Number.isSafeInteger(reply.rank) && reply.rank > 0
+    if (!final) {
+      if (validDay && validRank) track('daily_checkpoint')
+      return
+    }
+    if (!isDailyResult()) return
+    if (!validDay) {
       attempt.error = '排名日期不符，请重试'
+    } else if (!validRank) {
+      attempt.error = '提交失败，请重试'
     } else {
-      attempt.rank = Number(reply.rank)
+      attempt.rank = reply.rank
+      track('daily_submit')
     }
     if (openBoard) void accounts.showBoard(true, day)
   } catch (error) {
@@ -1047,16 +1059,28 @@ function action(id: string) {
       autoSave()
       break
     case 'reroll-shop':
-      if (rerollShop(state)) autoSave()
+      if (rerollShop(state)) {
+        track('shop_reroll')
+        autoSave()
+      }
       break
     case 'buy-shop-perk':
-      if (buyShopPerk(state)) autoSave()
+      if (buyShopPerk(state)) {
+        track('shop_perk_buy')
+        autoSave()
+      }
       break
     case 'reroll-perks':
-      if (rerollPerks(state)) autoSave()
+      if (rerollPerks(state)) {
+        track('perk_reroll')
+        autoSave()
+      }
       break
     case 'sign-contract':
-      if (signContract(state)) autoSave()
+      if (signContract(state)) {
+        track('contract_sign')
+        autoSave()
+      }
       break
     case 'next':
       advanceFromShop(state)
@@ -1092,7 +1116,10 @@ function action(id: string) {
       else if (state.mode === 'daily') autoSave()
       break
     case 'ultimate':
-      if (castUltimate(state)) autoSave()
+      if (castUltimate(state)) {
+        track('ultimate_cast')
+        autoSave()
+      }
       break
     case 'bomb':
       if (useDynamite(state)) autoSave()
@@ -1141,16 +1168,23 @@ app.addEventListener('click', (e) => {
     button.focus({ preventScroll: true })
   const miner = button.dataset.miner
   if (state.phase === 'title' && isValidMinerId(miner) && isMinerUnlocked(meta, miner)) {
+    if (miner !== selectedMiner) track('miner_select')
     selectedMiner = miner
     meta = applyMetaDelta({ selectedMiner }).meta
     minerDialog.close()
     renderMinerBar()
   }
   const relic = button.dataset.relic
-  if (isValidRelicId(relic) && pickRelic(state, relic)) autoSave()
+  if (isValidRelicId(relic) && pickRelic(state, relic)) {
+    track('relic_pick')
+    autoSave()
+  }
   if (button.dataset.action === 'share') return shareResult(button)
   if (button.dataset.op) slotAction(button.dataset.op, Number(button.dataset.slot) as SlotId)
-  if (button.dataset.perk && pickPerk(state, button.dataset.perk as PerkId)) autoSave()
+  if (button.dataset.perk && pickPerk(state, button.dataset.perk as PerkId)) {
+    track('perk_pick')
+    autoSave()
+  }
   if (button.dataset.buy && buyShopItem(state, button.dataset.buy as ShopItemId)) autoSave()
   if (button.dataset.action) action(button.dataset.action)
   refresh()
@@ -1269,11 +1303,14 @@ function frame(now: number) {
       }
       void postResult(false)
     }
-    if (finished) track(state.phase === 'levelClear' ? 'level_clear' : 'game_over')
+    if (checkpoint && state.phase === 'levelClear')
+      track(state.mode === 'daily' ? 'daily_level_clear' : 'level_clear')
     if (state.mode === 'classic' && (finished || state.highScore.score > previousBest))
       cloud.submit()
-    if (checkpoint && state.mode === 'classic' && state.phase === 'gameOver')
+    if (checkpoint && state.mode === 'classic' && state.phase === 'gameOver') {
+      track('game_over')
       void loadClassicRank()
+    }
     const grabbed = state.mode === 'daily' && state.sounds.includes('grab')
     if (checkpoint || grabbed || (state.phase === 'playing' && now - lastSave >= 2000))
       autoSave(!!finished)

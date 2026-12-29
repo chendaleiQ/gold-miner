@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as analytics from '../../analytics'
 import { MINERS, MINER_ORDER, ULTIMATES } from '../../config/miners'
 import { ACHIEVEMENTS, ACHIEVEMENT_ORDER, defaultMeta } from '../achievements'
 import { svgIcon } from '../../ui/icons'
@@ -9,6 +10,7 @@ import {
 } from '../../metaMenu'
 
 afterEach(() => {
+  document.body.replaceChildren()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
@@ -106,16 +108,19 @@ describe('share feedback', () => {
     vi.useFakeTimers()
     const button = document.createElement('button')
     button.innerHTML = svgIcon('share') + '分享战绩'
+    document.body.append(button)
     const copy = vi.spyOn(share, 'copyTextToClipboard')
-    return { button, copy }
+    const track = vi.spyOn(analytics, 'track')
+    return { button, copy, track }
   }
 
   it.each([true, false])('shows the result and restores the label (%s)', async result => {
-    const { button, copy } = setup()
+    const { button, copy, track } = setup()
     const originalIcon = button.firstChild
     copy.mockResolvedValue(result)
     expect(await triggerShareCopy(input, button)).toBe(result)
     expect(copy).toHaveBeenCalledWith(share.formatShareText(input))
+    expect(track.mock.calls).toEqual(result ? [['share_copy']] : [])
     expect(button.textContent).toBe(result ? '已复制！发群约战' : '复制失败，请手动截图')
     expect(button.querySelector('svg.ui-icon')).toBeTruthy()
     vi.advanceTimersByTime(2000)
@@ -135,8 +140,36 @@ describe('share feedback', () => {
     expect(button.textContent).toBe('分享战绩')
   })
 
+  it('counts a completed copy without mutating a detached button', async () => {
+    const { button, copy, track } = setup()
+    copy.mockResolvedValue(true)
+    const pending = triggerShareCopy(input, button)
+    button.remove()
+    await pending
+    expect(track.mock.calls).toEqual([['share_copy']])
+    expect(button.textContent).toBe('分享战绩')
+  })
+
+  it.each([true, false])('only counts the latest copy across a panel rebuild (%s)', async result => {
+    const { button, copy, track } = setup()
+    let finish!: (value: boolean) => void
+    copy.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      .mockResolvedValueOnce(result)
+    const first = triggerShareCopy(input, button)
+    const replacement = button.cloneNode(true) as HTMLButtonElement
+    button.replaceWith(replacement)
+    await triggerShareCopy({ ...input, rank: 2 }, replacement)
+    finish(true)
+    await first
+    expect(track.mock.calls).toEqual(result ? [['share_copy']] : [])
+    expect(button.textContent).toBe('分享战绩')
+    expect(replacement.textContent).toBe(result ? '已复制！发群约战' : '复制失败，请手动截图')
+    vi.advanceTimersByTime(2000)
+    expect(replacement.textContent).toBe('分享战绩')
+  })
+
   it('ignores an older request that resolves after the newest one', async () => {
-    const { button, copy } = setup()
+    const { button, copy, track } = setup()
     let finish!: (value: boolean) => void
     copy.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
       .mockRejectedValueOnce(new Error('denied'))
@@ -144,6 +177,7 @@ describe('share feedback', () => {
     await triggerShareCopy(input, button)
     finish(true)
     expect(await first).toBe(true)
+    expect(track).not.toHaveBeenCalled()
     expect(button.textContent).toBe('复制失败，请手动截图')
     vi.advanceTimersByTime(2000)
     expect(button.textContent).toBe('分享战绩')

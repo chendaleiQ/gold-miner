@@ -1,14 +1,31 @@
-type GameEvent =
-  | 'game_start'
-  | 'daily_start'
-  | 'daily_complete'
-  | 'daily_submit'
-  | 'game_continue'
-  | 'level_clear'
-  | 'game_over'
-  | 'cloud_login'
-  | 'save_sync'
-  | 'leaderboard_open'
+export const GAME_EVENTS = [
+  'game_start',
+  'game_continue',
+  'level_clear',
+  'game_over',
+  'cloud_login',
+  'save_sync',
+  'leaderboard_open',
+  'daily_start',
+  'daily_level_clear',
+  'daily_checkpoint',
+  'daily_complete',
+  'daily_submit',
+  'daily_leaderboard_open',
+  'miner_select',
+  'perk_pick',
+  'shop_perk_buy',
+  'relic_pick',
+  'boss_defeat',
+  'contract_sign',
+  'contract_clear',
+  'shop_reroll',
+  'perk_reroll',
+  'ultimate_cast',
+  'share_copy',
+] as const
+
+export type GameEvent = (typeof GAME_EVENTS)[number]
 
 // Only the shared, opt-out aware script can send these fixed names to the collector.
 export function track(event: GameEvent) {

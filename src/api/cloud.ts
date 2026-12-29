@@ -124,6 +124,7 @@ export class CloudSync {
   constructor(
     private state: GameState,
     private changed: () => void,
+    private onRunReplaced?: () => void,
   ) {
     if (this.auth && this.auth.owner !== loadSaveStore().owner) {
       this.auth = null
@@ -166,13 +167,19 @@ export class CloudSync {
     }
   }
 
+  private replaceRun(run: GameState) {
+    Object.assign(this.state, run)
+    // Reset progress baselines before setAuth triggers the first refresh.
+    this.onRunReplaced?.()
+  }
+
   private apply(auth: api.Auth, remote: Remote) {
     const s = this.state
     const local = loadSaveStore()
     const { store, best, pending, switched } = mergeProgress(local, s.highScore, auth.owner, remote)
     replaceStore(store)
     const active = s.activeSlotId
-    if (switched) Object.assign(s, createInitialState(s.world))
+    if (switched) this.replaceRun(createInitialState(s.world))
     else if (
       active &&
       s.phase !== 'title' &&
@@ -181,7 +188,7 @@ export class CloudSync {
         store.revisions?.[active] !== local.revisions?.[active])
     ) {
       const winner = store.slots[active]
-      if (winner) Object.assign(s, restoreStateFromSnapshot(winner, s.world, best))
+      if (winner) this.replaceRun(restoreStateFromSnapshot(winner, s.world, best))
       else s.activeSlotId = null
     }
     s.highScore = best
@@ -277,7 +284,7 @@ export class CloudSync {
     // A deliberate logout leaves a clean guest screen, including any live run.
     replaceStore(emptyStore())
     saveHighScore({ score: 0, level: 1 })
-    Object.assign(this.state, createInitialState(this.state.world))
+    this.replaceRun(createInitialState(this.state.world))
     clearDailyResume()
     this.setAuth(null)
     await api.logoutSession(auth.token).catch(() => {})

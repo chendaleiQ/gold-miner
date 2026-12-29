@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from 'vitest'
+import * as analytics from '../../analytics'
 import { writeAuth } from '../../api/client'
 import * as metaMenu from '../../metaMenu'
 import { getBeijingDayString } from '../gameState'
@@ -15,7 +16,9 @@ afterEach(() => {
   localStorage.clear()
 })
 
-it('rejects a wrong-day rank and a retry that finishes after Beijing midnight', async () => {
+it('ignores failed, invalid, expired and superseded daily submissions', async () => {
+  const track = vi.spyOn(analytics, 'track')
+  const events = () => track.mock.calls.map(([name]) => name)
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-31T15:59:59Z'))
   const day = getBeijingDayString()
   const classic = { ...emptyStore(), owner: 'owner' }
@@ -40,17 +43,48 @@ it('rejects a wrong-day rank and a retry that finishes after Beijing midnight', 
   frame(time)
   click('daily')
   for (let i = 0; i < 1700; i++) frame(time += 55)
-  reply(Response.json({ day: '2027-01-01', rank: 7 }))
+  expect(events()).toEqual(['daily_start', 'daily_complete'])
+  reply(Response.json({ ok: true, day: '2027-01-01', rank: 7 }))
   await vi.waitFor(() => expect(document.querySelector('.daily-rank')?.textContent).toContain('日期不符'))
   click('share')
   expect(share.mock.calls[0][0].rank).toBe(0)
   click('daily-result')
+  reply(Response.json({ error: 'offline' }, { status: 503 }))
+  await vi.waitFor(() => expect(document.querySelector('.daily-rank')?.textContent).toContain('提交失败'))
+  expect(events()).toEqual(['daily_start', 'daily_complete'])
+
+  click('daily-result')
+  reply(Response.json({ day, rank: 7 }))
+  await vi.waitFor(() => expect(document.querySelector('.daily-rank')?.textContent).toContain('提交失败'))
+  expect(events()).toEqual(['daily_start', 'daily_complete'])
+
+  click('daily-result')
+  reply(Response.json({ ok: true, day, rank: 0 }))
+  await vi.waitFor(() => expect(document.querySelector('#leaderboard[open]')).toBeTruthy())
+  click('close-board')
+  click('daily-result')
   clock.mockReturnValue(Date.parse('2026-12-31T16:00:01Z'))
-  reply(Response.json({ day, rank: 8 }))
+  reply(Response.json({ ok: true, day, rank: 8 }))
   await vi.waitFor(() => expect(document.querySelector('#leaderboard[open]')).toBeTruthy())
   expect(fetch.mock.lastCall?.[0]).toBe('./api/daily-leaderboard?day=2026-12-31')
   click('close-board')
   clock.mockReturnValue(Date.parse('2026-12-31T15:59:59Z'))
   click('share')
   expect(share.mock.calls[1][0].rank).toBe(0)
+
+  click('daily-result')
+  const previousAttempt = reply
+  document.querySelector<HTMLButtonElement>('#overlay [data-action="daily"]')!.click()
+  for (let i = 0; i < 1700; i++) frame(time += 55)
+  // Both attempts are now at settlement on the same day, with the same login.
+  expect(reply).not.toBe(previousAttempt)
+  previousAttempt(Response.json({ ok: true, day, rank: 1 }))
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(events()).toEqual([
+    'daily_start', 'daily_complete', 'daily_leaderboard_open', 'daily_leaderboard_open',
+    'daily_start', 'daily_complete',
+  ])
+  reply(Response.json({ ok: true, day, rank: 2 }))
+  await vi.waitFor(() => expect(document.querySelector('.daily-rank')?.textContent).toContain('第 2 名'))
+  expect(events().filter(name => name === 'daily_submit')).toHaveLength(1)
 })

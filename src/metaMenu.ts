@@ -1,3 +1,4 @@
+import { track } from './analytics'
 import { MINERS, MINER_ORDER, ULTIMATES, type MinerId } from './config/miners'
 import { ACHIEVEMENTS, ACHIEVEMENT_ORDER, isMinerUnlocked, type MetaProgress } from './engine/achievements'
 import { copyTextToClipboard, formatShareText, type ShareCardInput } from './engine/shareCard'
@@ -73,30 +74,32 @@ export function showAchievementToast(container: HTMLElement, title: string, deta
   setTimeout(() => toast.remove(), durationMs)
 }
 
-interface ShareFeedback {
-  label: ChildNode[]
-  timer?: ReturnType<typeof setTimeout>
-}
-
-const pendingShares = new WeakMap<HTMLButtonElement, ShareFeedback>()
+// A rank refresh can replace the entire panel while a copy is pending.
+let shareCopySeq = 0
+let restoreShareLabel: (() => void) | undefined
 
 export async function triggerShareCopy(input: ShareCardInput, buttonEl: HTMLButtonElement): Promise<boolean> {
-  const previous = pendingShares.get(buttonEl)
-  clearTimeout(previous?.timer)
-  const request: ShareFeedback = { label: previous?.label ?? [...buttonEl.childNodes] }
-  pendingShares.set(buttonEl, request)
+  restoreShareLabel?.()
+  const seq = ++shareCopySeq
   let copied = false
   try {
     copied = await copyTextToClipboard(formatShareText(input))
   } catch {
     // Clipboard permissions may change while a request is pending.
   }
-  if (pendingShares.get(buttonEl) !== request) return copied
+  if (seq !== shareCopySeq) return copied
+  if (copied) track('share_copy')
+  if (!buttonEl.isConnected) return copied
+  const label = [...buttonEl.childNodes]
   buttonEl.innerHTML = svgIcon(copied ? 'check' : 'close')
   buttonEl.append(copied ? '已复制！发群约战' : '复制失败，请手动截图')
-  request.timer = setTimeout(() => {
-    buttonEl.replaceChildren(...request.label)
-    pendingShares.delete(buttonEl)
-  }, 2000)
+  const restore = () => {
+    if (seq !== shareCopySeq) return
+    clearTimeout(timer)
+    if (buttonEl.isConnected) buttonEl.replaceChildren(...label)
+    restoreShareLabel = undefined
+  }
+  const timer = setTimeout(restore, 2000)
+  restoreShareLabel = restore
   return copied
 }
